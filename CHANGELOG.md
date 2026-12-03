@@ -23,3 +23,8 @@
 - Default Quick export is a single authorized same-origin GET; no token acquisition, no retries, no redirects, no additional browser permissions. DOM is a separate manual action.
 - Validate identity, schema and active parent chain; allowlist user/assistant visible text and strip raw metadata/other roles. Response limit 32 MiB / 20s. Record elapsed time. No production acceptance claim.
 - New tests and revised security guard. Cookie-only real authentication, live UI parity, full browser integration, and regression execution remain gates.
+
+## 0.2.1 — authorized session + paginated API candidate
+
+- User-approved ephemeral session authorization, never return credentials to popup, no persistence, no new permissions. New plural paginated endpoint first, legacy singular fallback only on first-page 404/405. Explicitly fail closed on auth/rate-limit failures, page gaps/loops/duplicates, identity mismatch, size/time caps. Citation-marker conversion limited to webpage references. No live acceptance claim.
+- Public behavioral references: https://github.com/ThierryAbalea/chatgpt-conversation-export/blob/main/docs/format.md ; https://github.com/rashidazarang/chatgpt-chat-exporter . Independent implementation, not copied upstream code.

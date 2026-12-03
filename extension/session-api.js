@@ -1,85 +1,154 @@
-// Independent implementation; private web endpoint, not a supported public API.
+// User-initiated, same-origin session authorization; undocumented web API.
+// Self-contained for isolated-world execution. Never return raw API/session data.
 export async function collectApiConversation(expectedPath) {
-  // Serialized into the active tab's isolated world; no external dependencies.
-  // Do not read credentials, raw hidden messages or transfer the unfiltered response.
-  const fail = code => ({failure:{code,stage:'api'}});
-  const origin = 'https://chatgpt.com';
-  const startPath = location.pathname;
-  const match = /\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i.exec(startPath);
-  if(location.origin!==origin || startPath!==expectedPath || !match) return fail('API_UNSUPPORTED_PAGE');
-  const id=match[1];
-  const endpoint=origin+'/backend-api/conversation/'+id;
-  const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),20000);
-  const maxBytes=32*1024*1024;
-  let stage='request';
+  const origin='https://chatgpt.com', path=location.pathname;
+  const failure=code=>({failure:{code,stage:'api'}});
+  const match=/\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i.exec(path);
+  if(location.origin!==origin||path!==expectedPath||!match)return failure('API_UNSUPPORTED_PAGE');
+  const id=match[1], controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),60000);
+  let token='',totalBytes=0,requests=0,pages=0,stage='session';
+  const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+  const key=x=>typeof x==='string'&&x.length>0&&x.length<=256;
+  const stable=()=>location.origin===origin&&location.pathname===path;
+  const stop=code=>{throw {exportCode:code};};
+  const warnings=new Set();
   try {
-    const response=await fetch(endpoint,{method:'GET',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',headers:{Accept:'application/json'},signal:controller.signal});
-    if(response.status===401||response.status===403||response.status===404) return fail('API_UNAVAILABLE_'+response.status);
-    if(response.status===429) return fail('API_RATE_LIMITED');
-    if(!response.ok) return fail('API_HTTP_ERROR');
-    if(response.redirected||response.url!==endpoint) return fail('API_ORIGIN_MISMATCH');
-    if(!/^application\/(?:json|[\w.+-]+\+json)(?:\s*;|$)/i.test(response.headers.get('content-type')||'')) return fail('API_NOT_JSON');
-    if(Number(response.headers.get('content-length')||0)>maxBytes||!response.body) return fail('API_RESPONSE_LIMIT');
-    stage='decode';
-    const reader=response.body.getReader();
-    const decoder=new TextDecoder('utf-8',{fatal:true});
-    let total=0;const chunks=[];
-    try {
-      for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>maxBytes){controller.abort();return fail('API_RESPONSE_LIMIT');}chunks.push(decoder.decode(value,{stream:true}));}
-      chunks.push(decoder.decode());
-    } finally {reader.releaseLock();}
-    const data=JSON.parse(chunks.join(''));
-    stage='schema';
-    const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
-    const key=x=>typeof x==='string'&&x.length>0&&x.length<=256;
-    if(!obj(data)||!obj(data.mapping)||!key(data.current_node)) return fail('API_SCHEMA_UNSUPPORTED');
-    // Both identity fields, if supplied, must agree; absence is not proof of identity.
-    if(![data.id,data.conversation_id].some(x=>typeof x==='string'&&x.toLowerCase()===id.toLowerCase())||
-      [data.id,data.conversation_id].some(x=>x!=null&&(typeof x!=='string'||x.toLowerCase()!==id.toLowerCase()))) return fail('API_CONVERSATION_MISMATCH');
-    if(data.has_more===true||data.is_partial===true||data.next_cursor||data.next_page_token) return fail('API_PARTIAL_RESPONSE');
-    const chain=[],seen=new Set();let cursor=data.current_node;
-    while(cursor!==null){
-      if(!key(cursor)||seen.has(cursor)||!Object.hasOwn(data.mapping,cursor)||chain.length>=100000)return fail('API_INVALID_CHAIN');
-      seen.add(cursor);
-      const n=data.mapping[cursor];
-      if(!obj(n)||!Object.hasOwn(n,'parent')||!Object.hasOwn(n,'message')||(n.id!=null&&n.id!==cursor)) return fail('API_INVALID_CHAIN');
-      chain.push({node:n,key:cursor});cursor=n.parent;
+    async function read(route,authenticated,maxBytes){
+      if(!stable())stop('API_NAVIGATION_CHANGED');
+      const target=new URL(route,origin);
+      if(target.origin!==origin||target.username||target.password||target.hash||
+         !(target.pathname==='/api/auth/session'&&!authenticated||
+           authenticated&&(target.pathname==='/backend-api/conversations/'+id||target.pathname==='/backend-api/conversation/'+id)))stop('API_ORIGIN_MISMATCH');
+      const headers={Accept:'application/json'};
+      if(authenticated)headers.Authorization='Bearer '+token;
+      requests++;
+      const response=await fetch(target.href,{method:'GET',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',headers,signal:controller.signal});
+      if(response.redirected||response.url!==target.href)stop('API_ORIGIN_MISMATCH');
+      if(!response.ok){
+        if(response.body)await response.body.cancel().catch(()=>{});
+        return {status:response.status};
+      }
+      if(!/^application\/(?:json|[\w.+-]+\+json)(?:\s*;|$)/i.test(response.headers.get('content-type')||''))stop('API_NOT_JSON');
+      if(Number(response.headers.get('content-length')||0)>maxBytes||!response.body)stop('API_RESPONSE_LIMIT');
+      const reader=response.body.getReader(), decoder=new TextDecoder('utf-8',{fatal:true});
+      const chunks=[];let bytes=0;
+      try {
+        for(;;){
+          const {done,value}=await reader.read();if(done)break;
+          bytes+=value.byteLength;totalBytes+=value.byteLength;
+          if(bytes>maxBytes||totalBytes>64*1024*1024){controller.abort();stop('API_RESPONSE_LIMIT');}
+          chunks.push(decoder.decode(value,{stream:true}));
+        }
+        chunks.push(decoder.decode());
+        return {status:response.status,data:JSON.parse(chunks.join(''))};
+      } catch(e){if(e?.exportCode)throw e;stop(controller.signal.aborted?'API_TIMEOUT':'API_DECODE_ERROR');}
+      finally{reader.releaseLock();}
     }
-    const messages=[];const warnings=new Set();
-    const excluded=new Set(['system','developer','tool','function']);
-    for(const {node,key:nodeKey} of chain.reverse()){
-      const m=node.message;
-      if(m===null)continue;
-      if(!obj(m)||!obj(m.author))return fail('API_SCHEMA_UNSUPPORTED');
+    function http(status){
+      if(status===401||status===403)stop('API_AUTH_REFUSED_'+status);
+      if(status===429)stop('API_RATE_LIMITED');
+      stop('API_HTTP_'+status);
+    }
+    function identity(data){
+      if(!obj(data))stop('API_SCHEMA_UNSUPPORTED');
+      const ids=[data.id,data.conversation_id].filter(x=>x!=null);
+      if(!ids.length||ids.some(x=>typeof x!=='string'||x.toLowerCase()!==id.toLowerCase()))stop('API_CONVERSATION_MISMATCH');
+    }
+    function visible(m,messageId){
+      if(!obj(m)||!obj(m.author))stop('API_SCHEMA_UNSUPPORTED');
       const role=m.author.role;
-      if(excluded.has(role))continue;
-      if(role!=='user'&&role!=='assistant')return fail('API_SCHEMA_UNSUPPORTED');
+      if(['system','developer','tool','function'].includes(role))return null;
+      if(!['user','assistant'].includes(role))stop('API_SCHEMA_UNSUPPORTED');
       const meta=m.metadata;
-      if(meta!=null&&!obj(meta))return fail('API_SCHEMA_UNSUPPORTED');
-      if(meta?.is_visually_hidden_from_conversation||meta?.is_user_system_message||meta?.is_hidden||meta?.is_internal||meta?.is_reasoning)continue;
-      if(m.channel!=null&&m.channel!=='final')continue;
-      if(m.recipient!=null&&m.recipient!=='all')continue;
-      // Require an explicit public recipient on assistant API records.
-      if(role==='assistant'&&(m.recipient!=='all'||(m.author.name&&m.author.name!=='assistant'))){warnings.add('Assistant records without public-recipient evidence omitted.');continue;}
+      if(meta!=null&&!obj(meta))stop('API_SCHEMA_UNSUPPORTED');
+      if(meta?.is_visually_hidden_from_conversation||meta?.is_user_system_message||meta?.is_hidden||meta?.is_internal||meta?.is_reasoning)return null;
+      if(m.channel!=null&&m.channel!=='final'||m.recipient!=null&&m.recipient!=='all')return null;
+      if(role==='assistant'&&(m.recipient!=='all'||(m.author.name&&m.author.name!=='assistant'))){warnings.add('Assistant records without public recipient omitted.');return null;}
       const content=m.content;
-      if(!obj(content)||typeof content.content_type!=='string')return fail('API_SCHEMA_UNSUPPORTED');
-      if(!['text','multimodal_text'].includes(content.content_type)){warnings.add('Non-text or unsupported content omitted.');continue;}
-      if(!Array.isArray(content.parts))return fail('API_SCHEMA_UNSUPPORTED');
-      const parts=content.parts.map(part=>{
-        if(typeof part==='string')return part;
-        warnings.add('Non-text parts omitted; no attachments retrieved.');
-        return '[Non-text part omitted]';
-      });
-      const value=parts.join('\n');
-      if(!value.trim())continue;
-      messages.push({id:nodeKey,role,markdown:value,text:value,...(typeof m.create_time==='number'&&Number.isFinite(m.create_time)?{created_at:m.create_time}:{})});
+      if(!obj(content)||typeof content.content_type!=='string')stop('API_SCHEMA_UNSUPPORTED');
+      if(!['text','multimodal_text'].includes(content.content_type)){warnings.add('Unsupported non-text content omitted.');return null;}
+      if(!Array.isArray(content.parts))stop('API_SCHEMA_UNSUPPORTED');
+      const value=content.parts.map(p=>{
+        if(typeof p==='string')return p;
+        warnings.add('Non-text parts omitted; attachments not retrieved.');return '[Non-text part omitted]';
+      }).join('\n');
+      if(!value.trim())return null;
+      // Only substitute citation markers, never arbitrary text or raw metadata.
+      let markdown=value;
+      if(Array.isArray(meta?.content_references)){
+        for(const ref of meta.content_references){
+          if(!obj(ref)||typeof ref.matched_text!=='string'||!ref.matched_text||
+             !/[\uE000-\uF8FF]/.test(ref.matched_text)||typeof ref.alt!=='string'||ref.alt.length>4096)continue;
+          if(!markdown.includes(ref.matched_text))continue;
+          if(!['grouped_webpages','webpage'].includes(ref.type))continue;
+          markdown=markdown.split(ref.matched_text).join(ref.alt);
+        }
+      }
+      if(/[\uE000-\uF8FF]/.test(markdown))warnings.add('Some rich rendering markers are unresolved.');
+      return {id:messageId,role,markdown,text:value,...(typeof m.create_time==='number'&&Number.isFinite(m.create_time)?{created_at:m.create_time}:{})};
     }
-    if(!messages.some(m=>m.role==='user')||!messages.some(m=>m.role==='assistant'))return fail('API_VISIBLE_ROLES_MISSING');
-    if(location.origin!==origin||location.pathname!==startPath)return fail('API_NAVIGATION_CHANGED');
-    warnings.add('Only the returned active parent chain was structurally validated; actual UI coverage, special cards, citations and attachments are not guaranteed.');
-    return {schema:'astor.conversation.v1',title:typeof data.title==='string'&&data.title.trim()?data.title:'ChatGPT',url:origin+startPath,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',warnings:[...warnings],messages};
-  } catch(e){
-    return fail(controller.signal.aborted?'API_TIMEOUT_OR_LIMIT':stage==='decode'?'API_DECODE_ERROR':stage==='schema'?'API_SCHEMA_UNSUPPORTED':'API_REQUEST_FAILED');
-  } finally {clearTimeout(timer);}
+    let session=await read('/api/auth/session',false,1024*1024);
+    if(session.status!==200)http(session.status);
+    if(!obj(session.data)||typeof session.data.accessToken!=='string'||!/^[\x21-\x7e]{1,16384}$/.test(session.data.accessToken))stop('API_SESSION_UNAVAILABLE');
+    token=session.data.accessToken;session=null;
+    stage='conversation';
+    const plural='/backend-api/conversations/'+id;
+    const route=before=>plural+'?num_turns=100'+(before?'&before='+encodeURIComponent(before):'');
+    let result=await read(route(''),true,32*1024*1024);
+    let title='',messages=[],mode='';
+    if(result.status===404||result.status===405){
+      // Only route-not-found on the first plural request permits legacy fallback.
+      result=await read('/backend-api/conversation/'+id,true,32*1024*1024);
+      if(result.status!==200)http(result.status);
+      const d=result.data;identity(d);
+      if(!obj(d.mapping)||!key(d.current_node))stop('API_SCHEMA_UNSUPPORTED');
+      if(d.has_more===true||d.is_partial===true||d.next_cursor||d.next_page_token||d.page_info?.has_previous_page||d.page_info?.has_next_page)stop('API_PARTIAL_RESPONSE');
+      const seen=new Set(),chain=[];let cursor=d.current_node;
+      while(cursor!==null){
+        if(!key(cursor)||seen.has(cursor)||!Object.hasOwn(d.mapping,cursor)||chain.length>=100000)stop('API_INVALID_CHAIN');
+        seen.add(cursor);const n=d.mapping[cursor];
+        if(!obj(n)||!Object.hasOwn(n,'parent')||!Object.hasOwn(n,'message')||(n.id!=null&&n.id!==cursor))stop('API_INVALID_CHAIN');
+        if(n.message!==null)chain.push([n.message,cursor]);
+        cursor=n.parent;
+      }
+      messages=chain.reverse().map(([m,k])=>visible(m,k)).filter(Boolean);
+      title=d.title;pages=1;mode='legacy_mapping';
+    }else{
+      const seenIds=new Set(),seenCursors=new Set(),batches=[];
+      let first=true,previousCurrent=null;
+      for(;;){
+        if(result.status!==200)http(result.status);
+        const d=result.data;identity(d);pages++;
+        if(!Array.isArray(d.messages)||!obj(d.page_info)||typeof d.page_info.has_previous_page!=='boolean'||typeof d.page_info.has_next_page!=='boolean')stop('API_SCHEMA_UNSUPPORTED');
+        if(d.is_partial===true||d.has_more===true)stop('API_PARTIAL_RESPONSE');
+        if(first){
+          if(d.page_info.has_next_page)stop('API_PARTIAL_RESPONSE');
+          title=d.title;previousCurrent=d.current_node??null;
+        }else if(previousCurrent!=null&&d.current_node!=null&&d.current_node!==previousCurrent)stop('API_CONVERSATION_CHANGED');
+        if(!d.messages.length)stop('API_EMPTY_PAGE');
+        const batch=[];
+        for(const m of d.messages){
+          if(!obj(m)||!key(m.id)||seenIds.has(m.id))stop('API_DUPLICATE_OR_INVALID_MESSAGE');
+          seenIds.add(m.id);if(seenIds.size>100000)stop('API_RESPONSE_LIMIT');
+          const v=visible(m,m.id);if(v)batch.push(v);
+        }
+        batches.push(batch);
+        if(!d.page_info.has_previous_page)break;
+        const cursor=d.page_info.start_cursor;
+        if(!key(cursor)||seenCursors.has(cursor)||pages>=100)stop('API_PAGINATION_LIMIT_OR_LOOP');
+        seenCursors.add(cursor);
+        first=false;result=await read(route(cursor),true,32*1024*1024);
+      }
+      messages=batches.reverse().flat();mode='paginated_messages';
+    }
+    if(!messages.some(m=>m.role==='user')||!messages.some(m=>m.role==='assistant'))stop('API_VISIBLE_ROLES_MISSING');
+    if(!stable())stop('API_NAVIGATION_CHANGED');
+    // Fail closed if a server record echoes the credential into exportable fields.
+    const safeTitle=typeof title==='string'&&title.trim()?title:'ChatGPT';
+    if(safeTitle.includes(token)||messages.some(m=>m.id.includes(token)||m.markdown.includes(token)||m.text.includes(token)))stop('API_SENSITIVE_OUTPUT');
+    warnings.add('Active branch only; structured response validated, actual UI parity and special content not guaranteed.');
+    return {schema:'astor.conversation.v1',title:safeTitle,url:origin+path,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',api:{mode,pages,requests},warnings:[...warnings],messages};
+  }catch(e){return failure(e?.exportCode||(controller.signal.aborted?'API_TIMEOUT':stage==='session'?'API_SESSION_FAILED':'API_REQUEST_FAILED'));}
+  finally{token='';controller.abort();clearTimeout(timer);}
 }

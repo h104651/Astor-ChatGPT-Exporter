@@ -1,4 +1,4 @@
-# Astor ChatGPT Exporter v0.2.0 candidate
+# Astor ChatGPT Exporter v0.2.1 candidate
 
 Private-use, original implementation; not affiliated with OpenAI. This is a **local MVP**, not a fork or a production-certified release.
 
@@ -43,3 +43,6 @@ Private-use, original implementation; not affiliated with OpenAI. This is a **lo
 
 ## v0.2.0 快速擷取（實驗候選）
 只允許 chatgpt.com 已儲存 UUID 會話；API 請求單次、20 秒超時、32 MiB 上限、拒絕轉址、拒絕缺失/循環 parent chain 與未知 schema。沒有 session token endpoint、Authorization header、憑證擷取或重試。`api_active_chain_validated` 僅表示回應的 active chain 結構有效，尚未驗證實際 UI 完整性。API 401/403/404/429 等失敗直接停止。請使用不敏感對話驗收；勿分享匯出正文或憑證。`node tests/test_api.mjs` 測試合成 API 回應；不代表真實 Cookie 授權可行。
+
+## v0.2.1 授權與分頁變更（取代 v0.2.0 的 Cookie-only 規格）
+使用者已同意在單次匯出中短暫使用現有登入 Session 授權。只在 chatgpt.com 目前會話、isolated world、手動觸發；不將憑證傳至 popup、寫入儲存、日誌或文件。所有主動請求僅為同源 GET，拒絕轉址；新版複數端點分頁優先，僅第一頁 404/405 時相容舊版單數端點。401/403/429 停止，不繞過授權或限流。最多 100 頁、64 MiB 累計、60 秒。任一頁失敗、分頁迴圈、重複 ID 或不完整 flags 不輸出。此為非公開 API 候選版，真實 Edge 驗收及 UI 完整性仍待驗證。
