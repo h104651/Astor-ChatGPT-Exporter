@@ -5,3 +5,6 @@ Node 22.16.0: test_clean.mjs, test_quality_formats.mjs, test_quality_edges.mjs P
 
 ## Gate
 Original API transport is unchanged. Unresolved counts are lower bounds; unavailable source destinations, attachment data, and unsaved transient progress cannot be reconstructed from captured text. Full regression workflow, live Edge UI parity, and dynamic network audit are pending. Do not claim release readiness or ask the user to test another intermediate build.
+
+## CI correction
+Run 47052036381 failed before any tests: checkout attempted a PR merge SHA that the remote could not find. Fix exact head checkout with revision assertion, also support push-triggered verification of the candidate branch, pin Ubuntu 24.04 and isolate test-only Python dependencies in a virtual environment. Runtime extension permissions and source are unchanged. Do not count this failed run as a test result.
