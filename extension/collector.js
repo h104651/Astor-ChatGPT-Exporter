@@ -2,7 +2,7 @@
 // It uses only the rendered DOM in the isolated world; it never requests a URL.
 export async function collectConversation() {
   let stage = 'page_validation';
-  const diagnostics = { main_present: false, role_nodes: 0, main_role_nodes: 0, visible_role_nodes: 0, turn_nodes: 0 };
+  const diagnostics = { main_present: false, role_nodes: 0, main_role_nodes: 0, visible_role_nodes: 0, turn_nodes: 0, shell_assistants: 0, shell_turns: 0, observed_users: 0, observed_assistants: 0 };
   const fail = code => ({ failure: { code, stage, diagnostics } });
   try {
   const startUrl = location.href;
@@ -40,12 +40,27 @@ export async function collectConversation() {
     if (['p','div','section','article','li'].includes(tag)) return body ? '\n'+body+'\n' : '';
     return body;
   };
-  const messages = () => [...(document.querySelector('main')||document).querySelectorAll('[data-message-author-role]')].filter(n=>['user','assistant'].includes(n.getAttribute('data-message-author-role'))&&!n.parentElement?.closest('[data-message-author-role]')&&n.getClientRects().length>0);
+  // Evidence from the live assistant selection path: response body, assistant wrapper,
+  // and opaque turn key are ordinary DOM nodes outside the legacy main region.
+  const assistantSelector = '[data-chatgpt-assistant-response]';
+  const messageSelector = '[data-message-author-role], [data-chatgpt-assistant-response]';
+  const roleOf = n => n.matches(assistantSelector) ? 'assistant' : n.getAttribute('data-message-author-role');
+  const messages = () => [...document.querySelectorAll(messageSelector)].filter(n =>
+    ['user','assistant'].includes(roleOf(n)) &&
+    !n.parentElement?.closest(messageSelector) &&
+    !n.closest('[hidden], [aria-hidden="true"]') &&
+    n.getClientRects().length > 0 &&
+    (n.matches(assistantSelector)
+      ? !!(n.closest('[data-turn-key]') && n.querySelector('[data-response-body]'))
+      : !!n.closest('main, [data-turn-key], [data-testid^="conversation-turn-"]'))
+  );
   stage = 'message_discovery';
   diagnostics.main_present = !!document.querySelector('main');
   diagnostics.role_nodes = document.querySelectorAll('[data-message-author-role]').length;
   diagnostics.main_role_nodes = document.querySelector('main')?.querySelectorAll('[data-message-author-role]').length || 0;
   diagnostics.turn_nodes = document.querySelectorAll('[data-testid^="conversation-turn-"]').length;
+  diagnostics.shell_assistants = document.querySelectorAll(assistantSelector).length;
+  diagnostics.shell_turns = document.querySelectorAll('[data-turn-key]').length;
   const initial = messages();
   diagnostics.visible_role_nodes = initial.length;
   if (!initial.length) return fail('NO_VISIBLE_MESSAGES');
@@ -59,17 +74,20 @@ export async function collectConversation() {
     if (location.href !== startUrl) throw Error('Conversation changed during export');
     if (Date.now()-start>limit) throw Error('Scan reached time limit');
     for (const n of messages()) {
-      const role = n.getAttribute('data-message-author-role');
-      const turn=n.closest('[data-testid^="conversation-turn-"]');
+      const role = roleOf(n);
+      const shell = n.matches(assistantSelector);
+      const turn=n.closest('[data-turn-key], [data-testid^="conversation-turn-"]');
       const turnLabel=turn?.getAttribute('data-testid')||'';
       const turnIndex=/^conversation-turn-(\d+)$/.exec(turnLabel)?.[1];
-      const body=n.querySelector('.markdown, [data-message-content]')||n;
+      const body=shell ? n.querySelector('[data-response-body]') : (n.querySelector('.markdown, [data-message-content]')||n);
+      if (!body) continue;
       // Keep whitespace inside code blocks: never globally trim or collapse interior lines.
       const markdown=md(body).trim();
       const text=body.innerText?.trim()||markdown;
       const nativeId=n.getAttribute('data-message-id');
-      const ordinal=turn ? [...turn.querySelectorAll('[data-message-author-role]')].indexOf(n) : -1;
-      const id=nativeId || (turnIndex!==undefined ? `turn:${turnIndex}:${role}:${ordinal}` : null);
+      const ordinal=turn ? [...turn.querySelectorAll(messageSelector)].filter(x=>roleOf(x)===role&&!x.parentElement?.closest(messageSelector)).indexOf(n) : -1;
+      const turnKey=turn?.getAttribute('data-turn-key');
+      const id=nativeId || (turnKey && ordinal>=0 ? JSON.stringify(['shell-turn',turnKey,role,ordinal]) : (turnIndex!==undefined ? `turn:${turnIndex}:${role}:${ordinal}` : null));
       if (!id) {warnings.add('Some messages lack stable IDs; identical content may be merged.');}
       const key=id||`${role}:${markdown}`;
       const prev=rows.get(key);
@@ -98,12 +116,16 @@ export async function collectConversation() {
   stage = 'finalize';
   let result=[...rows.values()];
   if (!result.length || !result.some(r=>r.markdown||r.text)) return fail('NO_MESSAGE_TEXT');
+  diagnostics.observed_users = result.filter(r=>r.role==='user'&&(r.markdown||r.text)).length;
+  diagnostics.observed_assistants = result.filter(r=>r.role==='assistant'&&(r.markdown||r.text)).length;
+  // The live assistant structure is known; the new user wrapper is not yet verified.
+  if (diagnostics.shell_assistants && !diagnostics.observed_users) return fail('USER_SELECTOR_UNCONFIRMED');
   if(result.every(r=>r.turn_index!==null)) {result.sort((a,b)=>a.turn_index-b.turn_index||a.ordinal-b.ordinal);const indices=[...new Set(result.map(r=>r.turn_index))];if(indices.some((n,i)=>i>0&&n!==indices[i-1]+1))warnings.add('Turn index gaps observed (may indicate hidden or missing turns).');if(indices.length&&indices[0]>2)warnings.add('First observed turn index is unexpectedly high.');}
   else warnings.add('Not all turn indices are available; order uses first observation.');
   if(result.some(r=>!r.markdown&&!r.text))warnings.add('One or more messages have no detected text.');
   if(document.querySelector('[data-testid="stop-button"], button[aria-label="Stop generating"]'))warnings.add('A response may still be streaming.');
   warnings.add('DOM cannot prove complete server-side history; only observed active-branch text is included.');
-  return {schema:'astor.conversation.v1',title:document.title.replace(/\s*[-|]\s*ChatGPT\s*$/i,'').trim()||'ChatGPT',url:url.origin+url.pathname,exported_at:new Date().toISOString(),source:'dom',completeness:'unverified',scan:{reached_top:reachedTop,reached_bottom:reachedBottom,steps},warnings:[...warnings],messages:result};
+  return {schema:'astor.conversation.v1',title:document.title.replace(/\s*[-|]\s*ChatGPT\s*$/i,'').trim()||'ChatGPT',url:url.origin+url.pathname,exported_at:new Date().toISOString(),source:'dom',completeness:'unverified',scan:{reached_top:reachedTop,reached_bottom:reachedBottom,steps,observed_users:diagnostics.observed_users,observed_assistants:diagnostics.observed_assistants},warnings:[...warnings],messages:result};
   } catch (e) {
     // Return a serializable, content-free diagnostic rather than losing a rejected promise in Chromium.
     const kind = e instanceof TypeError ? 'TYPE_ERROR' : e instanceof RangeError ? 'RANGE_ERROR' : 'COLLECTOR_ERROR';
