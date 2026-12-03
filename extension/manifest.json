@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Astor ChatGPT Exporter",
-  "version": "0.1.2",
-  "description": "Manually export the visible ChatGPT conversation locally. No network requests or tracking.",
+  "version": "0.2.0",
+  "description": "Manually export current ChatGPT conversation locally; optional same-origin read, no tracking or token access.",
   "permissions": ["activeTab", "scripting"],
   "action": {"default_title": "Astor ChatGPT Exporter", "default_popup": "popup.html"},
   "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; frame-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'none'"}

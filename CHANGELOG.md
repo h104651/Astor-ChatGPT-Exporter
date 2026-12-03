@@ -17,3 +17,9 @@
 ## 0.1.2 — DOM fallback candidate
 
 - Live user probe confirms `[data-user-message-bubble]`, transcript scope `[data-chatgpt-conversation-selection-target][data-rail-chat-transcript]`, and scroll host `[data-app-action-timeline-scroll]`. Add user adapter and explicit scroll host, scope new role selectors to observed transcript. Preserve visually rendered prompt text even when a span is aria-hidden; fail on missing role in shell conversation. Both shell and legacy selectors supported. No new permissions/network/credentials. Tests added; execution and live validation pending. DOM completeness remains unverified. API-first feasibility tracked separately.
+
+## 0.2.0 — API-first feasibility candidate (Issue #3)
+
+- Default Quick export is a single authorized same-origin GET; no token acquisition, no retries, no redirects, no additional browser permissions. DOM is a separate manual action.
+- Validate identity, schema and active parent chain; allowlist user/assistant visible text and strip raw metadata/other roles. Response limit 32 MiB / 20s. Record elapsed time. No production acceptance claim.
+- New tests and revised security guard. Cookie-only real authentication, live UI parity, full browser integration, and regression execution remain gates.

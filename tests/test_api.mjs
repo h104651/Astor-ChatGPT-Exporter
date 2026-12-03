@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {collectApiConversation} from '../extension/session-api.js';
+const id='12345678-1234-1234-1234-123456789abc',path='/c/'+id,url='https://chatgpt.com/backend-api/conversation/'+id;
+const msg=(role,parts,extra={})=>({author:{role},recipient:'all',content:{content_type:'text',parts},...extra});
+const node=(parent,message)=>({parent,message});
+const fixture=()=>({conversation_id:id,title:'Synthetic',current_node:'a',mapping:{r:node(null,null),s:node('r',msg('system',['PRIVATE_SYSTEM'])),u:node('s',msg('user',['問題'])),h:node('u',msg('assistant',['PRIVATE_HIDDEN'],{metadata:{is_visually_hidden_from_conversation:true}})),t:node('h',msg('assistant',['PRIVATE_ANALYSIS'],{channel:'analysis'})),d:node('t',msg('assistant',['PRIVATE_TOOL'],{recipient:'tool'})),a:node('d',msg('assistant',['回答',{text:'PRIVATE_OBJECT'}],{channel:'final'})),old:node('u',msg('assistant',['OLD_BRANCH']))}});
+let calls=[],data=fixture(),status=200,respUrl=url,redirected=false,type='application/json';
+globalThis.location={origin:'https://chatgpt.com',pathname:path};
+globalThis.fetch=async (u,o)=>{calls.push({u,o});const response=new Response(JSON.stringify(data),{status,headers:{'content-type':type}});Object.defineProperties(response,{url:{value:respUrl},redirected:{value:redirected}});return response;};
+const run=()=>collectApiConversation(path);
+let r=await run();assert.equal(r.messages.length,2);assert.equal(r.messages[1].markdown,'回答\n[Non-text part omitted]');assert.equal(r.completeness,'api_active_chain_validated');assert(!/PRIVATE_|OLD_BRANCH/.test(JSON.stringify(r)));assert.equal(calls.length,1);assert.equal(calls[0].u,url);assert.equal(calls[0].o.credentials,'same-origin');assert.equal(calls[0].o.redirect,'error');assert(!('Authorization' in calls[0].o.headers));
+for(const code of [401,403,404,429]){status=code;calls=[];r=await run();assert.equal(calls.length,1);assert.equal(r.failure.code,code===429?'API_RATE_LIMITED':'API_UNAVAILABLE_'+code);}
+status=200;data=fixture();data.mapping.a.parent='missing';assert.equal((await run()).failure.code,'API_INVALID_CHAIN');
+data=fixture();data.mapping.a.parent='a';assert.equal((await run()).failure.code,'API_INVALID_CHAIN');
+data=fixture();data.has_more=true;assert.equal((await run()).failure.code,'API_PARTIAL_RESPONSE');
+data=fixture();data.conversation_id='wrong';assert.equal((await run()).failure.code,'API_CONVERSATION_MISMATCH');
+data=fixture();data.mapping.a.message.channel='analysis';assert.equal((await run()).failure.code,'API_VISIBLE_ROLES_MISSING');
+data=fixture();respUrl='https://example.org/';assert.equal((await run()).failure.code,'API_ORIGIN_MISMATCH');respUrl=url;redirected=true;assert.equal((await run()).failure.code,'API_ORIGIN_MISMATCH');redirected=false;
+type='text/html';assert.equal((await run()).failure.code,'API_NOT_JSON');type='application/json';
+calls=[];globalThis.location={origin:'https://example.org',pathname:path};assert.equal((await run()).failure.code,'API_UNSUPPORTED_PAGE');assert.equal(calls.length,0);
+globalThis.location={origin:'https://chatgpt.com',pathname:path};assert.equal((await collectApiConversation('/c/other')).failure.code,'API_UNSUPPORTED_PAGE');assert.equal(calls.length,0);
+console.log('PASS: API mock tests');
