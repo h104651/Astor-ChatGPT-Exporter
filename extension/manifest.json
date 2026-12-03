@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Astor ChatGPT Exporter",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Manually export current ChatGPT conversation locally; user-initiated same-origin session authorization, no tracking or credential persistence.",
   "permissions": ["activeTab", "scripting"],
   "action": {"default_title": "Astor ChatGPT Exporter", "default_popup": "popup.html"},

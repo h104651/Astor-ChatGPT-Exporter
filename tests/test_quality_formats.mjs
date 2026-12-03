@@ -7,6 +7,6 @@ const p=prepareExport(c);
 const readable=formatConversation(p,'md'),original=formatConversation(p,'md-raw'),txt=formatConversation(p,'txt'),json=JSON.parse(formatConversation(p,'json'));
 assert(readable.includes('## 1. User\n\n保留原文'));assert(readable.includes('測試結果'));assert(readable.includes('✓ PASS'));assert(!readable.includes('<card>'));
 assert(original.includes(raw));assert(original.includes('Export variant: original'));assert(readable.includes('UI parity: unverified'));assert(readable.includes('API pages: 1'));assert(readable.includes('Capture elapsed (ms): 123'));
-assert(txt.includes('2. ChatGPT'));assert(!txt.includes('<card>'));assert.equal(json.messages[1].original_markdown,raw);assert.equal(json.messages.length,2);assert.equal(json.quality.users,1);assert.equal(json.quality.assistants,1);assert.equal(filename(p,'md-raw'),'測試-2026-12-03-raw.md');assert.equal(filename(p,'md'),'測試-2026-12-03.md');
+assert(txt.includes('2. ChatGPT'));assert(!txt.includes('<card>'));assert.equal(json.messages[1].original_markdown,raw);assert.equal(json.messages.length,2);assert.equal(json.quality.users,1);assert.equal(json.quality.assistants,1);assert.match(filename(p,'md-raw'),/^測試_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-raw\.md$/);assert.equal(filename(p,'md-raw'),filename(p,'md').replace(/\.md$/,'-raw.md'));assert(readable.includes('Exported local: '));
 assert.equal(c.messages[1].markdown,raw);
 console.log('PASS: readable/raw Markdown, TXT, JSON, quality metadata, elapsed time and filenames');

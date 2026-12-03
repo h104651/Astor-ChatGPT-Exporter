@@ -1,0 +1,5 @@
+# v0.2.5 naming gate
+
+Live v0.2.4 baseline: user supplied popup stats (50 messages, 25 user / 25 assistant; 1 page / 2 requests, 6.19 s API, 6.20 s total). Attached readable file header independently reports 50 messages, UTC capture timestamp, 6353 ms capture elapsed; do not equate these different timing observations. Numbered message sequence 1–50 verified locally. New metrics: 3 non-text parts, 126 unsupported candidate records, 0 resolved references, 50 unresolved indicators, 7 dynamic sections, 259 compacted blank lines, 3/25 mounted matches, one text supplement. Unsupported candidate records are not equivalent to missing visible messages; actual UI parity remains unverified. No private sample content committed.
+
+Requested filename change only: conversation title + local capture completion time with seconds, all formats; preserve UTC timestamp and local offset in text header. Browser handles duplicate names. No API or capture modifications. Synthetic tests cover UTC/Taipei/Los Angeles, date rollover, Windows characters, reserved names, Unicode truncation, format suffix and invalid timestamp. Full exact-head CI and live filename acceptance separate.

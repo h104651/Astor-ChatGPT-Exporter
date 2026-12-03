@@ -47,3 +47,7 @@
 - Real 44-message v0.2.3 sample motivated changes; synthetic regression and real acceptance remain separate. No private sample committed.
 
 - Add bounded, non-scrolling mounted-page evidence for exact current-conversation and assistant message ID matches only. Supplement unresolved display text/links without replacing the original; ambiguous or unmatched records excluded. Separate coverage metrics, no additional network or permission.
+
+## 0.2.5 — local second-resolution filenames
+
+- Use conversation title plus local capture timestamp to seconds for every export format, with -raw suffix for original Markdown. Keep UTC metadata and add explicit local offset to readable and raw text headers. Sanitize Windows filenames and preserve Unicode boundaries. No capture or permissions changes. Same-second collision remains browser-managed.

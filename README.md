@@ -1,4 +1,4 @@
-# Astor ChatGPT Exporter v0.2.4 — quality candidate
+# Astor ChatGPT Exporter v0.2.5 — filename candidate
 
 Independent private-use Edge/Chromium extension. Not affiliated with OpenAI. Current branch is experimental, not a production release.
 
@@ -39,3 +39,6 @@ Private repository h104651/Astor-ChatGPT-Exporter. PR #2 DOM fallback; PR #4 sta
 已取得文字的排版精簡（保護程式碼、保留未解析區塊原文）、表格內文字、只在同一可見訊息明確提供來源 ID 與網址時還原連結；拒絕歧義及疑似授權連結。擷取時直接計數非文字部分、不支援紀錄和空白文字紀錄，與正文占位符出現次數分開。API 請求、授權、分頁、權限均不變。來源資料缺失、未擷取附件與暫時訊息仍不能還原；真實 UI 完整性仍未確認。見 docs/QUALITY-V024.md。
 
 快速匯出另以一次本機唯讀快照核對目前已載入的網頁回覆，不捲動、不點擊、不額外發送網路請求。僅在會話及訊息 ID 精確一致時補充未解析回覆的可見文字與已觀察連結；不替換原始 API 文字、不猜測引用對應，不宣稱全歷史已核對。重複但不同內容的 ID、不可見內容及不安全目的地不採用。未載入的歷史仍可能缺少補充內容。
+
+## v0.2.5 檔名規則
+預設「會話名稱_YYYY-MM-DD_HH-mm-ss.ext」，採瀏覽器／作業系統本地時區及擷取完成時間，同次擷取不同格式共用時間戳，原始 Markdown 加 -raw。Markdown/TXT 標頭保留原始 UTC 並增加含時區偏移的本地時間。Windows 不合法字元與裝置保留名稱做安全處理，長標題截斷不拆分 Unicode 代理對。若同秒同名或重複下載同一擷取結果，瀏覽器仍可能加入 (1)，不覆蓋舊檔。API/DOM 擷取、授權、內容清理與權限均不變。

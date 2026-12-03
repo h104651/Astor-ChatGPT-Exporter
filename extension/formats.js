@@ -15,10 +15,34 @@ export function formatConversation(c, format) {
   if(format==='json')return JSON.stringify(c,null,2)+'\n';
   if(!['md','md-raw','txt'].includes(format))throw Error('Unsupported format');
   const md=format!=='txt', raw=format==='md-raw';
-  const header=[(md?'# ':'')+c.title,`Source: ${c.url||'local archive'}`,`Exported: ${c.exported_at}`,`Messages: ${c.messages.length}`,`Completeness: ${c.completeness}`, ...(c.quality?['UI parity: '+c.quality.ui_parity,'Quality indicators: '+(c.quality.indicator_counts||'observed only'),'Export variant: '+(raw?'original':'readable'),'User messages: '+c.quality.users,'Assistant messages: '+c.quality.assistants,'Converted messages: '+c.quality.converted_messages,'Original fallback messages: '+c.quality.raw_fallback_messages,'Non-text placeholder mentions: '+c.quality.non_text_placeholders,...(Number.isInteger(c.quality.non_text_parts)?['Non-text parts observed: '+c.quality.non_text_parts,'Unsupported records observed: '+c.quality.unsupported_records,'Empty text records observed: '+c.quality.empty_text_records]:[]),'Resolved references: '+(c.quality.resolved_references||0),'Compacted blank lines: '+(c.quality.compacted_blank_lines||0),'Mounted evidence: '+(c.quality.mounted_evidence_status||'not_available'),'Mounted assistant matches: '+(c.quality.mounted_assistant_matches||0),'Rendered supplements: '+(c.quality.rendered_supplements||0),'Observed link supplements: '+(c.quality.observed_link_supplements||0),'Mounted ambiguous/limited: '+(c.quality.mounted_ambiguous||0)+' / '+(c.quality.mounted_limited||0),'Unresolved references: '+c.quality.unresolved_references,'Unresolved display sections: '+c.quality.unresolved_dynamic,'Media not retrieved: '+c.quality.unresolved_media]:[]),...(c.api?['API mode: '+c.api.mode,'API pages: '+c.api.pages,'API requests: '+c.api.requests]:[]),...(Number.isFinite(c.elapsed_ms)?['Capture elapsed (ms): '+c.elapsed_ms]:[]),...c.warnings.map(w=>'Warning: '+w)].join('\n');
+  const header=[(md?'# ':'')+c.title,`Source: ${c.url||'local archive'}`,`Exported: ${c.exported_at}`,`Exported local: ${localExportTime(c.exported_at).iso}`,`Messages: ${c.messages.length}`,`Completeness: ${c.completeness}`, ...(c.quality?['UI parity: '+c.quality.ui_parity,'Quality indicators: '+(c.quality.indicator_counts||'observed only'),'Export variant: '+(raw?'original':'readable'),'User messages: '+c.quality.users,'Assistant messages: '+c.quality.assistants,'Converted messages: '+c.quality.converted_messages,'Original fallback messages: '+c.quality.raw_fallback_messages,'Non-text placeholder mentions: '+c.quality.non_text_placeholders,...(Number.isInteger(c.quality.non_text_parts)?['Non-text parts observed: '+c.quality.non_text_parts,'Unsupported records observed: '+c.quality.unsupported_records,'Empty text records observed: '+c.quality.empty_text_records]:[]),'Resolved references: '+(c.quality.resolved_references||0),'Compacted blank lines: '+(c.quality.compacted_blank_lines||0),'Mounted evidence: '+(c.quality.mounted_evidence_status||'not_available'),'Mounted assistant matches: '+(c.quality.mounted_assistant_matches||0),'Rendered supplements: '+(c.quality.rendered_supplements||0),'Observed link supplements: '+(c.quality.observed_link_supplements||0),'Mounted ambiguous/limited: '+(c.quality.mounted_ambiguous||0)+' / '+(c.quality.mounted_limited||0),'Unresolved references: '+c.quality.unresolved_references,'Unresolved display sections: '+c.quality.unresolved_dynamic,'Media not retrieved: '+c.quality.unresolved_media]:[]),...(c.api?['API mode: '+c.api.mode,'API pages: '+c.api.pages,'API requests: '+c.api.requests]:[]),...(Number.isFinite(c.elapsed_ms)?['Capture elapsed (ms): '+c.elapsed_ms]:[]),...c.warnings.map(w=>'Warning: '+w)].join('\n');
   return header+'\n\n'+c.messages.map((m,i)=>`${md?'## ':''}${i+1}. ${m.role==='user'?'User':'ChatGPT'}\n\n${raw?(m.original_markdown??m.markdown??m.text??''):((md?m.markdown:m.text)||m.markdown||'')+supplementText(m)}`).join('\n\n---\n\n')+'\n';
 }
-export function filename(c,format){return (c.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[. ]+$/g,'').slice(0,100)||'ChatGPT')+'-'+c.exported_at.slice(0,10)+(format==='md-raw'?'-raw.md':'.'+format);}
+// One captured instant for all formats. Local time follows the browser/OS zone;
+// the file header keeps UTC and its local offset for unambiguous verification.
+function localExportTime(value){
+  const d=new Date(value);
+  if(typeof value!=='string'||!Number.isFinite(d.getTime()))throw Error('Invalid export timestamp');
+  const pad=n=>String(n).padStart(2,'0');
+  const date=String(d.getFullYear()).padStart(4,'0')+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  const time=[d.getHours(),d.getMinutes(),d.getSeconds()].map(pad);
+  const offset=-d.getTimezoneOffset(),absolute=Math.abs(offset);
+  const zone=(offset<0?'-':'+')+pad(Math.floor(absolute/60))+':'+pad(absolute%60);
+  return {stamp:date+'_'+time.join('-'),iso:date+'T'+time.join(':')+zone};
+}
+function safeFilenameTitle(title){
+  let name=String(title??'').replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g,'_').trim().replace(/[. ]+$/g,'');
+  // Bound UTF-16 units without splitting a surrogate pair (e.g. an emoji).
+  let result='';for(const ch of name){if(result.length+ch.length>100)break;result+=ch;}
+  name=result.replace(/[. ]+$/g,'')||'ChatGPT';
+  // Windows also reserves device names followed by a dot and extension.
+  if(/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name))name='_'+name;
+  return name;
+}
+export function filename(c,format){
+  if(!['md','md-raw','txt','json'].includes(format))throw Error('Unsupported format');
+  return safeFilenameTitle(c.title)+'_'+localExportTime(c.exported_at).stamp+(format==='md-raw'?'-raw.md':'.'+format);
+}
 // Optional offline import of official ChatGPT conversations.json, never raw credential data.
 export function fromArchive(item){
   if(!item||typeof item.mapping!=='object'||!item.mapping||!item.current_node)throw Error('Missing mapping/current_node');
