@@ -1,0 +1,5 @@
+# v0.2.4 quality gate
+
+Baseline live v0.2.3: 44 messages (22 user / 22 assistant), 1 page, 2 requests, 5338 ms; 14 projections, 6 full fallbacks, 25 observed unresolved reference indicators, 5 unresolved display blocks, 4 placeholder mentions. The latter is not an attachment count. Excess layout whitespace was observed in the supplied sample. No private text or session data committed.
+
+Changes: conservative whitespace compaction after projection, preserve code and original message text, isolate simple balanced unsupported display blocks without execution, protect inline table formatting, resolve explicit message-local safe webpage reference IDs when supplied, distinguish actual capture counts from placeholder mentions. Authentication, routes, pagination, permissions and request budget unchanged. New reference metadata shape is a conservative optional adapter; synthetic coverage is not proof that the live endpoint supplies it. Missing URLs, media bytes, transient/unsaved progress and UI parity remain unverified. No release before exact-head CI and live acceptance.

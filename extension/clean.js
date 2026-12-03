@@ -15,10 +15,42 @@ function tagAt(s,i){
 function literal(tag,name){const re=new RegExp('(?:^|\\s)'+name+'\\s*=\\s*(?:"([^"\\n]*)"|\'([^\'\\n]*)\')');const m=re.exec(tag);return m?(m[1]??m[2]):'';}
 function safeUrl(s){if(!/^https?:\/\/[^\s<>"'()\\]+$/i.test(s))return '';try{const u=new URL(s);return u.username||u.password?'':s;}catch{return '';}}
 function fenced(s,lang=''){const n=Math.max(3,...Array.from(s.matchAll(/`+/g),m=>m[0].length+1));const f='`'.repeat(n);return '\n\n'+f+(/^[\w+-]+$/.test(lang)?lang:'')+'\n'+s.replace(/^\n|\n$/g,'')+'\n'+f+'\n\n';}
-export function cleanAssistantMarkdown(s){
-  const stats={converted_tags:0,unresolved_references:0,unresolved_dynamic:0,unresolved_media:0,unresolved_markup:0};
+// Collapse redundant blank lines only in successfully projected prose; never
+// touch plain unprojected messages, fenced code, quoted or indented code regions.
+export function compactProjectedWhitespace(s){
+  const lines=s.split('\n'),out=[];let fence=null,removed=0;
+  const quoteLine=l=>/^[ \t]*>/.test(l),indented=l=>/^(?: {4}|\t)/.test(l);
+  for(let i=0;i<lines.length;){
+    const line=lines[i];
+    const fm=/^(?:[ \t]*> ?)*[ \t]*(`{3,}|~{3,})(.*)$/.exec(line);
+    if(fm){
+      if(!fence)fence={ch:fm[1][0],n:fm[1].length};
+      else if(fm[1][0]===fence.ch&&fm[1].length>=fence.n&&!fm[2].trim())fence=null;
+      out.push(line);i++;continue;
+    }
+    if(fence||line.trim()){out.push(line);i++;continue;}
+    let j=i+1;while(j<lines.length&&!lines[j].trim())j++;
+    const prev=lines[i-1]||'',next=lines[j]||'';
+    if(indented(prev)||indented(next)||quoteLine(prev)||quoteLine(next)){out.push(...lines.slice(i,j));}
+    else {out.push('');removed+=j-i-1;}
+    i=j;
+  }
+  return {markdown:out.join('\n'),removed};
+}
+function sourceMap(sources){
+  const map=new Map();
+  if(!Array.isArray(sources))return map;
+  for(const s of sources){
+    if(!s||typeof s.id!=='string'||!s.id||!safeUrl(s.url||''))continue;
+    if(map.has(s.id)&&map.get(s.id)!==s.url)map.set(s.id,null);
+    else if(!map.has(s.id))map.set(s.id,s.url);
+  }
+  return map;
+}
+export function cleanAssistantMarkdown(s,sources=[]){
+  const stats={converted_tags:0,unresolved_references:0,unresolved_dynamic:0,unresolved_media:0,unresolved_markup:0,resolved_references:0,compacted_blank_lines:0};
   const literalBlock=raw=>{const ticks='`'.repeat(Math.max(1,...Array.from(raw.matchAll(/`+/g),m=>m[0].length+1)));return ticks+' '+raw.replace(/[\r\n]+/g,' ').replace(/\|/g,'\\|')+' '+ticks;};
-  const warnings=new Set();let out='',i=0,stack=[];
+  const warnings=new Set(),refs=sourceMap(sources);let out='',i=0,stack=[];
   // Protect user-visible code and literal Markdown. No generic HTML stripping.
   while(i<s.length){
     const rest=s.slice(i);
@@ -30,17 +62,25 @@ export function cleanAssistantMarkdown(s){
     if(s[i]==='\\'&&s[i+1]==='<'){out+=s.slice(i,i+2);i+=2;continue;}
     // Unknown dynamic display logic cannot be evaluated by the exporter.
     if(/^\{#(?:each|if)\b/.test(rest)){
-      stats.unresolved_dynamic++;stats.unresolved_markup++;break;
+      stats.unresolved_dynamic++;
+      const type=/^\{#(each|if)\b/.exec(rest)[1],close='{/'+type+'}',end=s.indexOf(close,i);
+      const startLine=s.lastIndexOf('\n',i-1)+1;
+      // Preserve simple balanced blocks verbatim in a text fence. Nested,
+      // ambiguous, inline table or truncated blocks retain the entire message.
+      if(end<0||/\{[#/](?:each|if)\b/.test(s.slice(i+2,end))||/^\s*\|/.test(s.slice(startLine,i))){stats.unresolved_markup++;break;}
+      const endAt=end+close.length;out+=fenced(s.slice(i,endAt),'text');i=endAt;continue;
     }
     if(s[i]!=='<'){const next=/[<`{\\\n]/g;next.lastIndex=i+1;const end=next.exec(s)?.index??s.length;out+=s.slice(i,end);i=end;continue;}
     const t=tagAt(s,i);if(!t||!known.has(t.name)){out+=s[i++];continue;}
     const {name,raw}=t;
+    const lineStart=s.lastIndexOf('\n',i-1)+1;
+    const inTable=/^\s*\|/.test(s.slice(lineStart,i));
     if(!t.close&&(name==='CodeBlock'||name==='WritingBlock'||name==='escape')){
       const close='</'+name+'>',end=s.indexOf(close,t.end);
       if(end<0){out+=raw;stats.unresolved_markup++;i=t.end;continue;}
       const body=s.slice(t.end,end);out+=name==='CodeBlock'?fenced(body,literal(raw,'language')):body;stats.converted_tags+=2;i=end+close.length;continue;
     }
-    if(['Cite','FileCite','MemoryCite'].includes(name)&&t.self){stats.converted_tags++;if(name!=='MemoryCite'){stats.unresolved_references++;out+=' [來源未還原] '+literalBlock(raw);}i=t.end;continue;}
+    if(['Cite','FileCite','MemoryCite'].includes(name)&&t.self){stats.converted_tags++;if(name!=='MemoryCite'){const ref=name==='Cite'?literal(raw,'ref'):'';const url=refs.get(ref);if(url){stats.resolved_references++;out+=' [來源]('+url+')';}else{stats.unresolved_references++;out+=' [來源未還原] '+literalBlock(raw);}}i=t.end;continue;}
     if(['AsyncImage','AsyncImageGroup','AsyncVideo'].includes(name)&&t.self){const label=literal(raw,'alt')||literal(raw,'query');out+='\n[媒體未匯出'+(label?'：'+label:'')+']\n';stats.unresolved_media++;stats.converted_tags++;i=t.end;continue;}
     if(name==='Entity'&&t.self){const value=literal(raw,'value');if(value)out+=value;else{out+=raw;stats.unresolved_markup++;}stats.converted_tags++;i=t.end;continue;}
     if(decoration.has(name)&&t.self){if(name==='divider')out+='\n';if(name==='icon'){const label=literal(raw,'name');const symbol={'check-circle-filled':'✓','check-circle':'✓','check-square':'✓','check':'✓','x-circle':'✗','x':'✗','alert-triangle':'⚠','shield-alert':'⚠'}[label];if(symbol)out+=symbol;}stats.converted_tags++;i=t.end;continue;}
@@ -48,14 +88,19 @@ export function cleanAssistantMarkdown(s){
     if(!t.close){
       // Don't transform lone literal tags: require a closing tag somewhere later.
       if(!s.includes('</'+name+'>',t.end)){out+=raw;stats.unresolved_markup++;i=t.end;continue;}
-      const url=(name==='Link'||name==='button')?safeUrl(literal(raw,'url')||literal(raw,'href')||(/\bonClick\s*=\s*\{\s*\(\s*\)\s*=>\s*[\w.]*openUrl\(\s*["']([^"']+)["']\s*\)\s*\}/.exec(raw)?.[1]||'')):'';
-      stack.push({name,url});stats.converted_tags++;
-      if(name==='Link'||name==='button'){if(url)out+='[';else if(name==='Link'||/openUrl/.test(raw)){stats.unresolved_references++;stack[stack.length-1].unresolved=literal(raw,'url')||literal(raw,'href')?'[unsupported destination]':raw;}}
-      else if(name==='bold')out+='**';else if(name==='italic')out+='*';else if(layout.has(name)||name==='svg'||name==='title'||name==='caption')out+='\n';
+      const explicit=literal(raw,'url')||literal(raw,'href')||(/\bonClick\s*=\s*\{\s*\(\s*\)\s*=>\s*[\w.]*openUrl\(\s*["']([^"']+)["']\s*\)\s*\}/.exec(raw)?.[1]||'');
+      const bound=name==='Link'?/\burl\s*=\s*\{\s*([A-Za-z0-9_-]{1,128})\.url\.uri\s*\}/.exec(raw)?.[1]:'';
+      const mapped=bound?refs.get(bound):'';
+      const url=(name==='Link'||name==='button')?safeUrl(explicit||mapped||''):'';
+      if(mapped&&url&&!explicit)stats.resolved_references++;
+      if(inTable&&(layout.has(name)||name==='svg'||name==='CodeBlock'||name==='WritingBlock')){stats.unresolved_markup++;break;}
+      stack.push({name,url,inTable});stats.converted_tags++;
+      if(name==='Link'||name==='button'){if(url)out+='[';else if(name==='Link'||/openUrl/.test(raw)){stats.unresolved_references++;stack[stack.length-1].unresolved=explicit?'[unsupported destination]':raw;}}
+      else if(name==='bold')out+='**';else if(name==='italic')out+='*';else if(!inTable&&(layout.has(name)||name==='svg'||name==='title'||name==='caption'))out+='\n';
     }else{
       const top=stack[stack.length-1];if(top?.name!==name){out+=raw;stats.unresolved_markup++;i=t.end;continue;}
       stack.pop();stats.converted_tags++;
-      if(top.url)out+=']('+top.url+')';else if(top.unresolved)out+=' [連結未還原] '+literalBlock(top.unresolved);else if(name==='bold')out+='**';else if(name==='italic')out+='*';else if(layout.has(name)||name==='svg'||name==='title'||name==='caption'||name==='text'||name==='button')out+='\n';
+      if(top.url)out+=']('+top.url+')';else if(top.unresolved)out+=' [連結未還原] '+literalBlock(top.unresolved);else if(name==='bold')out+='**';else if(name==='italic')out+='*';else if(!top.inTable&&(layout.has(name)||name==='svg'||name==='title'||name==='caption'||name==='text'||name==='button'))out+='\n';
     }
     i=t.end;
   }
@@ -66,10 +111,11 @@ export function cleanAssistantMarkdown(s){
   if(stats.unresolved_references)warnings.add('Some citation/link destinations were not available as literal URLs.');
   if(stats.unresolved_media)warnings.add('Media descriptions retained; media files not retrieved.');
   // Do not normalize whitespace globally; code and Markdown indentation matter.
+  if(stats.converted_tags){const compact=compactProjectedWhitespace(out);out=compact.markdown;stats.compacted_blank_lines=compact.removed;}
   return {markdown:out,stats,warnings:[...warnings],fallback:false};
 }
 export function prepareExport(c){
-  const quality={messages:c.messages.length,users:0,assistants:0,converted_messages:0,raw_fallback_messages:0,non_text_placeholders:0,converted_tags:0,unresolved_references:0,unresolved_dynamic:0,unresolved_media:0,unresolved_markup:0,ui_parity:'unverified',indicator_counts:'observed_lower_bounds'};
+  const quality={messages:c.messages.length,users:0,assistants:0,converted_messages:0,raw_fallback_messages:0,non_text_placeholders:0,converted_tags:0,unresolved_references:0,unresolved_dynamic:0,unresolved_media:0,unresolved_markup:0,resolved_references:0,compacted_blank_lines:0,ui_parity:'unverified',indicator_counts:'observed_lower_bounds'};
   const warnings=new Set(c.warnings||[]);
   const messages=c.messages.map(m=>{
     const original=m.markdown??m.text??'';
@@ -79,7 +125,7 @@ export function prepareExport(c){
     if(m.role==='user'){quality.users++;return {...m,original_markdown:raw,original_text:m.original_text??capturedText};}
     quality.assistants++;
     let cleaned;
-    try{if(original.length>2*1024*1024)throw Error('Projection size limit');cleaned=cleanAssistantMarkdown(original);}
+    try{if(original.length>2*1024*1024)throw Error('Projection size limit');cleaned=cleanAssistantMarkdown(original,m.sources);}
     catch{cleaned={markdown:original,stats:{unresolved_markup:1},warnings:['Presentation projection skipped safely; original text retained.'],fallback:true};}
     for(const [k,v] of Object.entries(cleaned.stats))quality[k]+=v;
     if(cleaned.fallback)quality.raw_fallback_messages++;
@@ -87,5 +133,6 @@ export function prepareExport(c){
     cleaned.warnings.forEach(w=>warnings.add(w));
     return {...m,markdown:cleaned.markdown,text:cleaned.markdown,original_markdown:raw,original_text:m.original_text??capturedText};
   });
+  if(c.capture_stats){quality.non_text_parts=c.capture_stats.non_text_parts;quality.unsupported_records=c.capture_stats.unsupported_records;quality.empty_text_records=c.capture_stats.empty_text_records;}
   return {...c,messages,quality,warnings:[...warnings]};
 }

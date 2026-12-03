@@ -13,6 +13,7 @@ export async function collectApiConversation(expectedPath) {
   const stable=()=>location.origin===origin&&location.pathname===path;
   const stop=code=>{throw {exportCode:code};};
   const warnings=new Set();
+  const captureStats={non_text_parts:0,unsupported_records:0,empty_text_records:0};
   try {
     async function read(route,authenticated,maxBytes){
       if(!stable())stop('API_NAVIGATION_CHANGED');
@@ -67,17 +68,35 @@ export async function collectApiConversation(expectedPath) {
       if(role==='assistant'&&(m.recipient!=='all'||(m.author.name&&m.author.name!=='assistant'))){warnings.add('Assistant records without public recipient omitted.');return null;}
       const content=m.content;
       if(!obj(content)||typeof content.content_type!=='string')stop('API_SCHEMA_UNSUPPORTED');
-      if(!['text','multimodal_text'].includes(content.content_type)){warnings.add('Unsupported non-text content omitted.');return null;}
+      if(!['text','multimodal_text'].includes(content.content_type)){captureStats.unsupported_records++;warnings.add('Unsupported non-text content omitted.');return null;}
       if(!Array.isArray(content.parts))stop('API_SCHEMA_UNSUPPORTED');
       const value=content.parts.map(p=>{
         if(typeof p==='string')return p;
-        warnings.add('Non-text parts omitted; attachments not retrieved.');return '[Non-text part omitted]';
+        captureStats.non_text_parts++;warnings.add('Non-text parts omitted; attachments not retrieved.');return '[Non-text part omitted]';
       }).join('\n');
-      if(!value.trim())return null;
+      if(!value.trim()){captureStats.empty_text_records++;return null;}
       // Only substitute citation markers, never arbitrary text or raw metadata.
       let markdown=value;
-      if(Array.isArray(meta?.content_references)){
+      // Only public webpage references attached to this visible assistant text.
+      // No generic metadata traversal, no URL fetching and no guessed mapping.
+      const sources=[],sourceKeys=new Set();
+      const addSource=(candidate,matched)=>{
+        if(!obj(candidate)||sources.length>=256)return;
+        const refId=typeof candidate.ref_id==='string'?candidate.ref_id:typeof candidate.ref==='string'?candidate.ref:'';
+        if(!/^[A-Za-z0-9_-]{1,128}$/.test(refId)||(!matched&&!value.includes(refId)))return;
+        const url=candidate.url;
+        if(typeof url!=='string'||url.length>4096||!/^https?:\/\/[^\s<>"'()\\]+$/i.test(url))return;
+        try{const u=new URL(url);if(u.username||u.password||[...u.searchParams.keys()].some(k=>/^(?:access[_-]?token|auth|authorization|token|signature|sig|api[_-]?key|x-amz-.+)$/i.test(k)))return;}catch{return;}
+        const pair=JSON.stringify([refId,url]);if(sourceKeys.has(pair))return;
+        sourceKeys.add(pair);sources.push({id:refId,url});
+      };
+      if(role==='assistant'&&Array.isArray(meta?.content_references)){
         for(const ref of meta.content_references){
+          if(obj(ref)&&['grouped_webpages','webpage'].includes(ref.type)){
+            const matched=typeof ref.matched_text==='string'&&ref.matched_text.length>0&&value.includes(ref.matched_text);
+            addSource(ref,matched);
+            if(Array.isArray(ref.items))for(const item of ref.items.slice(0,256))addSource(item,matched);
+          }
           if(!obj(ref)||typeof ref.matched_text!=='string'||!ref.matched_text||
              !/[\uE000-\uF8FF]/.test(ref.matched_text)||typeof ref.alt!=='string'||ref.alt.length>4096)continue;
           if(!markdown.includes(ref.matched_text))continue;
@@ -86,7 +105,7 @@ export async function collectApiConversation(expectedPath) {
         }
       }
       if(/[\uE000-\uF8FF]/.test(markdown))warnings.add('Some rich rendering markers are unresolved.');
-      return {id:messageId,role,markdown,text:value,...(typeof m.create_time==='number'&&Number.isFinite(m.create_time)?{created_at:m.create_time}:{})};
+      return {id:messageId,role,markdown,text:value,...(sources.length?{sources}:{}),...(typeof m.create_time==='number'&&Number.isFinite(m.create_time)?{created_at:m.create_time}:{})};
     }
     let session=await read('/api/auth/session',false,1024*1024);
     if(session.status!==200)http(session.status);
@@ -146,9 +165,9 @@ export async function collectApiConversation(expectedPath) {
     if(!stable())stop('API_NAVIGATION_CHANGED');
     // Fail closed if a server record echoes the credential into exportable fields.
     const safeTitle=typeof title==='string'&&title.trim()?title:'ChatGPT';
-    if(safeTitle.includes(token)||messages.some(m=>m.id.includes(token)||m.markdown.includes(token)||m.text.includes(token)))stop('API_SENSITIVE_OUTPUT');
+    if(safeTitle.includes(token)||messages.some(m=>m.id.includes(token)||m.markdown.includes(token)||m.text.includes(token)||JSON.stringify(m.sources||[]).includes(token)))stop('API_SENSITIVE_OUTPUT');
     warnings.add('Active branch only; structured response validated, actual UI parity and special content not guaranteed.');
-    return {schema:'astor.conversation.v1',title:safeTitle,url:origin+path,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',api:{mode,pages,requests},warnings:[...warnings],messages};
+    return {schema:'astor.conversation.v1',title:safeTitle,url:origin+path,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',api:{mode,pages,requests},capture_stats:captureStats,warnings:[...warnings],messages};
   }catch(e){return failure(e?.exportCode||(controller.signal.aborted?'API_TIMEOUT':stage==='session'?'API_SESSION_FAILED':'API_REQUEST_FAILED'));}
   finally{token='';controller.abort();clearTimeout(timer);}
 }

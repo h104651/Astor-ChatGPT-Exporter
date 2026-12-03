@@ -39,3 +39,9 @@
 
 - Preserve original captured text separately from transformed Markdown; retain unresolved reference evidence inline without breaking tables; keep nested/unclosed dynamic content verbatim. Protect indented fenced code. Apply additional hidden-record exclusions in offline archive mode. Mark unresolved indicators as observed lower bounds.
 - API capture and permissions unchanged. Real sample replay and three local Node suites passed; full CI and live acceptance are separate gates. No real export committed.
+
+## 0.2.4 — targeted quality improvements
+
+- Conservative blank-line compaction and code protection; isolate simple balanced display blocks without evaluating them; preserve entire message on ambiguous structure. Protect table cell inline content. Retain original captures.
+- Use explicit message-bound public webpage references only, reject unsafe destinations and ambiguous IDs. No extra network requests. Count actual observed non-text parts, unsupported public candidate records and empty text records separately from prose placeholder mentions.
+- Real 44-message v0.2.3 sample motivated changes; synthetic regression and real acceptance remain separate. No private sample committed.
