@@ -145,6 +145,19 @@ export function cleanAssistantMarkdown(s,sources=[]){
 export function prepareExport(c){
   const quality={messages:c.messages.length,users:0,assistants:0,converted_messages:0,raw_fallback_messages:0,non_text_placeholders:0,converted_tags:0,unresolved_references:0,unresolved_dynamic:0,unresolved_media:0,unresolved_markup:0,resolved_references:0,compacted_blank_lines:0,ui_parity:'unverified',indicator_counts:'observed_lower_bounds'};
   const warnings=new Set(c.warnings||[]);
+  const snapshot=c.ui_evidence;
+  const evidence=new Map(),conflicts=new Set();
+  if(snapshot?.status==='observed'&&Array.isArray(snapshot.messages)){
+    for(const row of snapshot.messages){
+      if(!row||typeof row.id!=='string'||typeof row.text!=='string'||conflicts.has(row.id))continue;
+      if(evidence.has(row.id)){evidence.delete(row.id);conflicts.add(row.id);continue;}
+      evidence.set(row.id,row);
+    }
+  }
+  quality.mounted_evidence_status=snapshot?.status==='observed'?'observed':'not_available';
+  quality.mounted_assistant_matches=0;quality.mounted_ambiguous=(Number.isInteger(snapshot?.ambiguous)?snapshot.ambiguous:0)+conflicts.size;
+  quality.mounted_limited=Number.isInteger(snapshot?.limited)?snapshot.limited:0;
+  quality.rendered_supplements=0;quality.observed_link_supplements=0;
   const messages=c.messages.map(m=>{
     const original=m.markdown??m.text??'';
     const capturedText=m.text??original;
@@ -159,8 +172,24 @@ export function prepareExport(c){
     if(cleaned.fallback)quality.raw_fallback_messages++;
     if(cleaned.markdown!==original)quality.converted_messages++;
     cleaned.warnings.forEach(w=>warnings.add(w));
-    return {...m,markdown:cleaned.markdown,text:cleaned.markdown,original_markdown:raw,original_text:m.original_text??capturedText};
+    const matched=evidence.get(m.id);
+    let supplement;
+    if(matched){
+      quality.mounted_assistant_matches++;
+      const addText=!!(cleaned.fallback||cleaned.stats.unresolved_dynamic||cleaned.stats.unresolved_markup);
+      const links=(cleaned.stats.unresolved_references&&Array.isArray(matched.links)?matched.links:[])
+        .filter(x=>x&&typeof x.label==='string'&&safeUrl(x.url||'')&&!cleaned.markdown.includes(x.url))
+        .map(x=>({label:x.label,url:x.url}));
+      if(addText||links.length){
+        supplement={...(addText?{text:matched.text}:{}),links};
+        if(addText)quality.rendered_supplements++;
+        quality.observed_link_supplements+=links.length;
+      }
+    }
+    return {...m,markdown:cleaned.markdown,text:cleaned.markdown,original_markdown:raw,original_text:m.original_text??capturedText,...(supplement?{rendered_supplement:supplement}:{})};
   });
   if(c.capture_stats){quality.non_text_parts=c.capture_stats.non_text_parts;quality.unsupported_records=c.capture_stats.unsupported_records;quality.empty_text_records=c.capture_stats.empty_text_records;}
-  return {...c,messages,quality,warnings:[...warnings]};
+  if(quality.rendered_supplements||quality.observed_link_supplements)warnings.add('Mounted-page supplements are additional observed text/links, not substitutes for original messages or proven citation mappings.');
+  const {ui_evidence,...rest}=c;
+  return {...rest,messages,quality,warnings:[...warnings]};
 }

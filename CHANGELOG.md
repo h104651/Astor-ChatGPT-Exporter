@@ -45,3 +45,5 @@
 - Conservative blank-line compaction and code protection; isolate simple balanced display blocks without evaluating them; preserve entire message on ambiguous structure. Protect table cell inline content. Retain original captures.
 - Use explicit message-bound public webpage references only, reject unsafe destinations and ambiguous IDs. No extra network requests. Count actual observed non-text parts, unsupported public candidate records and empty text records separately from prose placeholder mentions.
 - Real 44-message v0.2.3 sample motivated changes; synthetic regression and real acceptance remain separate. No private sample committed.
+
+- Add bounded, non-scrolling mounted-page evidence for exact current-conversation and assistant message ID matches only. Supplement unresolved display text/links without replacing the original; ambiguous or unmatched records excluded. Separate coverage metrics, no additional network or permission.

@@ -1,10 +1,22 @@
 // Pure local serialization. Never renders conversation content as HTML.
+function supplementText(m){
+  const s=m.rendered_supplement;if(!s)return '';
+  let result='';
+  if(typeof s.text==='string'&&s.text.trim()){
+    let n=3;for(const x of s.text.matchAll(/`+/g))n=Math.max(n,x[0].length+1);const fence='`'.repeat(n);
+    result+='\n\n[已載入網頁文字補充／可能與正文重複]\n\n'+fence+'text\n'+s.text+'\n'+fence;
+  }
+  if(Array.isArray(s.links)&&s.links.length){
+    result+='\n\n[網頁實際觀察連結／未證實與特定引用對應]\n'+s.links.map(x=>'- '+x.label.replace(/[\r\n]+/g,' ')+' — '+x.url).join('\n');
+  }
+  return result;
+}
 export function formatConversation(c, format) {
   if(format==='json')return JSON.stringify(c,null,2)+'\n';
   if(!['md','md-raw','txt'].includes(format))throw Error('Unsupported format');
   const md=format!=='txt', raw=format==='md-raw';
-  const header=[(md?'# ':'')+c.title,`Source: ${c.url||'local archive'}`,`Exported: ${c.exported_at}`,`Messages: ${c.messages.length}`,`Completeness: ${c.completeness}`, ...(c.quality?['UI parity: '+c.quality.ui_parity,'Quality indicators: '+(c.quality.indicator_counts||'observed only'),'Export variant: '+(raw?'original':'readable'),'User messages: '+c.quality.users,'Assistant messages: '+c.quality.assistants,'Converted messages: '+c.quality.converted_messages,'Original fallback messages: '+c.quality.raw_fallback_messages,'Non-text placeholder mentions: '+c.quality.non_text_placeholders,...(Number.isInteger(c.quality.non_text_parts)?['Non-text parts observed: '+c.quality.non_text_parts,'Unsupported records observed: '+c.quality.unsupported_records,'Empty text records observed: '+c.quality.empty_text_records]:[]),'Resolved references: '+(c.quality.resolved_references||0),'Compacted blank lines: '+(c.quality.compacted_blank_lines||0),'Unresolved references: '+c.quality.unresolved_references,'Unresolved display sections: '+c.quality.unresolved_dynamic,'Media not retrieved: '+c.quality.unresolved_media]:[]),...(c.api?['API mode: '+c.api.mode,'API pages: '+c.api.pages,'API requests: '+c.api.requests]:[]),...(Number.isFinite(c.elapsed_ms)?['Capture elapsed (ms): '+c.elapsed_ms]:[]),...c.warnings.map(w=>'Warning: '+w)].join('\n');
-  return header+'\n\n'+c.messages.map((m,i)=>`${md?'## ':''}${i+1}. ${m.role==='user'?'User':'ChatGPT'}\n\n${raw?(m.original_markdown??m.markdown??m.text??''):((md?m.markdown:m.text)||m.markdown||'')}`).join('\n\n---\n\n')+'\n';
+  const header=[(md?'# ':'')+c.title,`Source: ${c.url||'local archive'}`,`Exported: ${c.exported_at}`,`Messages: ${c.messages.length}`,`Completeness: ${c.completeness}`, ...(c.quality?['UI parity: '+c.quality.ui_parity,'Quality indicators: '+(c.quality.indicator_counts||'observed only'),'Export variant: '+(raw?'original':'readable'),'User messages: '+c.quality.users,'Assistant messages: '+c.quality.assistants,'Converted messages: '+c.quality.converted_messages,'Original fallback messages: '+c.quality.raw_fallback_messages,'Non-text placeholder mentions: '+c.quality.non_text_placeholders,...(Number.isInteger(c.quality.non_text_parts)?['Non-text parts observed: '+c.quality.non_text_parts,'Unsupported records observed: '+c.quality.unsupported_records,'Empty text records observed: '+c.quality.empty_text_records]:[]),'Resolved references: '+(c.quality.resolved_references||0),'Compacted blank lines: '+(c.quality.compacted_blank_lines||0),'Mounted evidence: '+(c.quality.mounted_evidence_status||'not_available'),'Mounted assistant matches: '+(c.quality.mounted_assistant_matches||0),'Rendered supplements: '+(c.quality.rendered_supplements||0),'Observed link supplements: '+(c.quality.observed_link_supplements||0),'Mounted ambiguous/limited: '+(c.quality.mounted_ambiguous||0)+' / '+(c.quality.mounted_limited||0),'Unresolved references: '+c.quality.unresolved_references,'Unresolved display sections: '+c.quality.unresolved_dynamic,'Media not retrieved: '+c.quality.unresolved_media]:[]),...(c.api?['API mode: '+c.api.mode,'API pages: '+c.api.pages,'API requests: '+c.api.requests]:[]),...(Number.isFinite(c.elapsed_ms)?['Capture elapsed (ms): '+c.elapsed_ms]:[]),...c.warnings.map(w=>'Warning: '+w)].join('\n');
+  return header+'\n\n'+c.messages.map((m,i)=>`${md?'## ':''}${i+1}. ${m.role==='user'?'User':'ChatGPT'}\n\n${raw?(m.original_markdown??m.markdown??m.text??''):((md?m.markdown:m.text)||m.markdown||'')+supplementText(m)}`).join('\n\n---\n\n')+'\n';
 }
 export function filename(c,format){return (c.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[. ]+$/g,'').slice(0,100)||'ChatGPT')+'-'+c.exported_at.slice(0,10)+(format==='md-raw'?'-raw.md':'.'+format);}
 // Optional offline import of official ChatGPT conversations.json, never raw credential data.

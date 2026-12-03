@@ -29,3 +29,16 @@ assert(fallback.fallback);assert.equal(fallback.markdown,malformed);assert.equal
 const inline='text `code\n\n\ncontinued` end';assert.equal(compactProjectedWhitespace(inline).markdown,inline);
 const tablePipe=cleanAssistantMarkdown('<Cite ref="sourceA"/>',[{id:'sourceA',url:'https://example.com/a|b'}]);assert.equal(tablePipe.stats.resolved_references,0);
 console.log('PASS: multiple source IDs, partial reference recovery, fallback accounting, multiline inline-code whitespace, table delimiter safety');
+
+const ev={title:'Synthetic',exported_at:'2026-12-03T00:00:00Z',warnings:[],source:'same_origin_session_api',messages:[
+ {id:'u',role:'user',markdown:'question',text:'question'},
+ {id:'a',role:'assistant',markdown:'<card>{#each values as v}<text>{v}</text>{/each}<Cite ref="unknown"/></card>',text:'original assistant body'},
+ {id:'b',role:'assistant',markdown:'ordinary answer',text:'ordinary answer'}
+],ui_evidence:{status:'observed',ambiguous:1,limited:0,messages:[
+ {id:'a',text:'Actual rendered text',links:[{label:'Actual link',url:'https://example.com/actual'}]},
+ {id:'b',text:'ordinary answer',links:[{label:'Other link',url:'https://example.com/other'}]},
+ {id:'other',text:'PRIVATE_UNMATCHED',links:[]}
+]}};
+const e=prepareExport(ev);assert.equal(e.quality.mounted_assistant_matches,2);assert.equal(e.quality.rendered_supplements,1);assert.equal(e.quality.observed_link_supplements,1);assert.equal(e.quality.mounted_ambiguous,1);assert.equal(e.quality.ui_parity,'unverified');assert(!('ui_evidence' in e));assert(!JSON.stringify(e).includes('PRIVATE_UNMATCHED'));
+const md=formatConversation(e,'md'),original=formatConversation(e,'md-raw');assert(md.includes('Actual rendered text')&&md.includes('https://example.com/actual'));assert(!md.includes('https://example.com/other'));assert(!original.includes('Actual rendered text'));assert(original.includes('original assistant body'));assert.equal(e.messages[1].original_markdown,'original assistant body');
+console.log('PASS: matched mounted evidence supplements only unresolved content, original export unchanged, unmatched records excluded');
