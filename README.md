@@ -37,3 +37,6 @@ Private-use, original implementation; not affiliated with OpenAI. This is a **lo
 候選 MIT 專案：danbenba/GPTExporter、Via-wan/chatgpt-trail-exporter、yesooner/chatgpt-conversation-export-extension。因本執行環境無法直接 clone，未完成上游 SHA 或程式碼審查；此交付為獨立程式碼，未複製上游，非 GitHub fork。GitHub 工具無建立 repo 功能；無遠端推送。未使用任何真實會話測試。
 
 建議下一步：建立私人 repo 後上傳此資料夾（不要加入真實匯出或憑證）；在 Edge 用非敏感對話驗收，將 DOM 匯出與官方 archive 逐則對照，確認長對話及各類格式，並以瀏覽器網路記錄驗證實際流量。
+
+## v0.1.1 診斷候選版
+若擷取失敗，請記錄 popup 的錯誤代碼與 selector 計數，不要分享會話內容或登入憑證。`node tests/test_diagnostics.mjs` 驗證序列化錯誤回傳。此版尚未完成真實 Edge 驗收，舊版測試報告不代表本版通過。

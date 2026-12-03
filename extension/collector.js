@@ -1,6 +1,10 @@
 // Original implementation. This function is serialized by scripting.executeScript.
 // It uses only the rendered DOM in the isolated world; it never requests a URL.
 export async function collectConversation() {
+  let stage = 'page_validation';
+  const diagnostics = { main_present: false, role_nodes: 0, main_role_nodes: 0, visible_role_nodes: 0, turn_nodes: 0 };
+  const fail = code => ({ failure: { code, stage, diagnostics } });
+  try {
   const startUrl = location.href;
   if (location.origin !== 'https://chatgpt.com' && location.origin !== 'https://chat.openai.com') throw Error('Not a ChatGPT page');
   const url = new URL(startUrl);
@@ -37,8 +41,15 @@ export async function collectConversation() {
     return body;
   };
   const messages = () => [...(document.querySelector('main')||document).querySelectorAll('[data-message-author-role]')].filter(n=>['user','assistant'].includes(n.getAttribute('data-message-author-role'))&&!n.parentElement?.closest('[data-message-author-role]')&&n.getClientRects().length>0);
+  stage = 'message_discovery';
+  diagnostics.main_present = !!document.querySelector('main');
+  diagnostics.role_nodes = document.querySelectorAll('[data-message-author-role]').length;
+  diagnostics.main_role_nodes = document.querySelector('main')?.querySelectorAll('[data-message-author-role]').length || 0;
+  diagnostics.turn_nodes = document.querySelectorAll('[data-testid^="conversation-turn-"]').length;
   const initial = messages();
-  if (!initial.length) throw Error('No user/assistant messages detected. The page may still be loading or selectors changed.');
+  diagnostics.visible_role_nodes = initial.length;
+  if (!initial.length) return fail('NO_VISIBLE_MESSAGES');
+  stage = 'scroll_container';
   let scroller = initial[0].parentElement;
   while(scroller && !(scroller.scrollHeight > scroller.clientHeight+10 && /(auto|scroll|overlay)/.test(getComputedStyle(scroller).overflowY))) scroller=scroller.parentElement;
   scroller ||= document.scrollingElement;
@@ -66,6 +77,7 @@ export async function collectConversation() {
       if(markdown || text || !prev) rows.set(key,{id:id||null,role,turn_index:turnIndex===undefined?null:Number(turnIndex),ordinal,markdown,text});
     }
   };
+  stage = 'scan';
   let reachedTop=false,reachedBottom=false,steps=0;
   try {
     // Reach top first; repeated settling catches some lazy prepend behavior.
@@ -83,11 +95,18 @@ export async function collectConversation() {
   } catch(e) { if(location.href!==startUrl) throw e; warnings.add(String(e.message||e)); }
   finally {if(location.href===startUrl) scroller.scrollTop=original;}
   if(!reachedBottom) warnings.add('Bottom boundary not confirmed.');
+  stage = 'finalize';
   let result=[...rows.values()];
+  if (!result.length || !result.some(r=>r.markdown||r.text)) return fail('NO_MESSAGE_TEXT');
   if(result.every(r=>r.turn_index!==null)) {result.sort((a,b)=>a.turn_index-b.turn_index||a.ordinal-b.ordinal);const indices=[...new Set(result.map(r=>r.turn_index))];if(indices.some((n,i)=>i>0&&n!==indices[i-1]+1))warnings.add('Turn index gaps observed (may indicate hidden or missing turns).');if(indices.length&&indices[0]>2)warnings.add('First observed turn index is unexpectedly high.');}
   else warnings.add('Not all turn indices are available; order uses first observation.');
   if(result.some(r=>!r.markdown&&!r.text))warnings.add('One or more messages have no detected text.');
   if(document.querySelector('[data-testid="stop-button"], button[aria-label="Stop generating"]'))warnings.add('A response may still be streaming.');
   warnings.add('DOM cannot prove complete server-side history; only observed active-branch text is included.');
   return {schema:'astor.conversation.v1',title:document.title.replace(/\s*[-|]\s*ChatGPT\s*$/i,'').trim()||'ChatGPT',url:url.origin+url.pathname,exported_at:new Date().toISOString(),source:'dom',completeness:'unverified',scan:{reached_top:reachedTop,reached_bottom:reachedBottom,steps},warnings:[...warnings],messages:result};
+  } catch (e) {
+    // Return a serializable, content-free diagnostic rather than losing a rejected promise in Chromium.
+    const kind = e instanceof TypeError ? 'TYPE_ERROR' : e instanceof RangeError ? 'RANGE_ERROR' : 'COLLECTOR_ERROR';
+    return fail(kind);
+  }
 }
