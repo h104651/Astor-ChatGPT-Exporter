@@ -13,3 +13,7 @@
 - Live evidence confirmed ordinary DOM assistant wrapper `[data-chatgpt-assistant-response]`, `[data-response-body]`, and `[data-turn-key]`, outside the legacy main region.
 - Support scoped assistant wrappers, opaque turn keys and first-observed order. Preserve old role selectors. No new user wrapper assumed; if the shell scan finds no user text, fail with USER_SELECTOR_UNCONFIRMED. Not a complete v0.1.2 release.
 - Added synthetic mixed old/new role fixture and assistant-only failure fixture; not live validation. No permissions or network changes.
+
+## 0.1.2 — DOM fallback candidate
+
+- Live user probe confirms `[data-user-message-bubble]`, transcript scope `[data-chatgpt-conversation-selection-target][data-rail-chat-transcript]`, and scroll host `[data-app-action-timeline-scroll]`. Add user adapter and explicit scroll host, scope new role selectors to observed transcript. Preserve visually rendered prompt text even when a span is aria-hidden; fail on missing role in shell conversation. Both shell and legacy selectors supported. No new permissions/network/credentials. Tests added; execution and live validation pending. DOM completeness remains unverified. API-first feasibility tracked separately.
