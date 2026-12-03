@@ -8,3 +8,5 @@ Original API transport is unchanged. Unresolved counts are lower bounds; unavail
 
 ## CI correction
 Run 47052036381 failed before any tests: checkout attempted a PR merge SHA that the remote could not find. Fix exact head checkout with revision assertion, also support push-triggered verification of the candidate branch, pin Ubuntu 24.04 and isolate test-only Python dependencies in a virtual environment. Runtime extension permissions and source are unchanged. Do not count this failed run as a test result.
+
+Run 47053907847 also failed before tests: checkout@v4 interpreted the 64-hex revision as a ref name and fetched nonexistent refs/heads/<sha>. Use explicit branch ref and select Git default object format based on validated expected SHA length before checkout. Exact HEAD assertion remains mandatory; movement of the branch fails closed. No runtime source changes, no broadened permissions. This is a CI infrastructure correction, not a passing test result.
