@@ -2,12 +2,13 @@
 // Self-contained for isolated-world execution. Never return raw API/session data.
 export async function collectApiConversation(expectedPath) {
   const origin='https://chatgpt.com', path=location.pathname;
-  const failure=code=>({failure:{code,stage:'api'}});
+  let totalBytes=0,requests=0,pages=0,stage='page_validation',pageTurns=100,sizeAdjustments=0,largestPageBytes=0,lastResponseBytes=0;
+  const failure=code=>({failure:{code,stage:'api',diagnostics:{phase:stage,pages,requests,page_turns:pageTurns,size_adjustments:sizeAdjustments,received_bytes:totalBytes,last_response_bytes:lastResponseBytes,largest_page_bytes:largestPageBytes}}});
   const match=/\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i.exec(path);
   if(location.origin!==origin||path!==expectedPath||!match)return failure('API_UNSUPPORTED_PAGE');
   const id=match[1], controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),60000);
-  let token='',totalBytes=0,requests=0,pages=0,stage='session';
+  const MiB=1024*1024, normalPageBudget=32*MiB, largePageBudget=256*MiB;
+  let timer=null,token='';stage='session';
   const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
   const key=x=>typeof x==='string'&&x.length>0&&x.length<=256;
   const stable=()=>location.origin===origin&&location.pathname===path;
@@ -23,7 +24,9 @@ export async function collectApiConversation(expectedPath) {
            authenticated&&(target.pathname==='/backend-api/conversations/'+id||target.pathname==='/backend-api/conversation/'+id)))stop('API_ORIGIN_MISMATCH');
       const headers={Accept:'application/json'};
       if(authenticated)headers.Authorization='Bearer '+token;
-      requests++;
+      requests++;lastResponseBytes=0;
+      timer=setTimeout(()=>controller.abort(),120000);
+      try {
       const response=await fetch(target.href,{method:'GET',mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',headers,signal:controller.signal});
       if(response.redirected||response.url!==target.href)stop('API_ORIGIN_MISMATCH');
       if(!response.ok){
@@ -31,20 +34,23 @@ export async function collectApiConversation(expectedPath) {
         return {status:response.status};
       }
       if(!/^application\/(?:json|[\w.+-]+\+json)(?:\s*;|$)/i.test(response.headers.get('content-type')||''))stop('API_NOT_JSON');
-      if(Number(response.headers.get('content-length')||0)>maxBytes||!response.body)stop('API_RESPONSE_LIMIT');
+      if(!response.body)stop('API_RESPONSE_BODY_MISSING');
+      const declared=Number(response.headers.get('content-length')||0);
+      if(declared>maxBytes){lastResponseBytes=declared;void response.body.cancel().catch(()=>{});stop('API_PAGE_BYTES_LIMIT');}
       const reader=response.body.getReader(), decoder=new TextDecoder('utf-8',{fatal:true});
       const chunks=[];let bytes=0;
       try {
         for(;;){
           const {done,value}=await reader.read();if(done)break;
-          bytes+=value.byteLength;totalBytes+=value.byteLength;
-          if(bytes>maxBytes||totalBytes>64*1024*1024){controller.abort();stop('API_RESPONSE_LIMIT');}
+          bytes+=value.byteLength;totalBytes+=value.byteLength;lastResponseBytes=bytes;
+          if(bytes>maxBytes){void reader.cancel().catch(()=>{});stop('API_PAGE_BYTES_LIMIT');}
           chunks.push(decoder.decode(value,{stream:true}));
         }
         chunks.push(decoder.decode());
-        return {status:response.status,data:JSON.parse(chunks.join(''))};
+        const data=JSON.parse(chunks.join(''));return {status:response.status,data,bytes};
       } catch(e){if(e?.exportCode)throw e;stop(controller.signal.aborted?'API_TIMEOUT':'API_DECODE_ERROR');}
       finally{reader.releaseLock();}
+      }finally{clearTimeout(timer);timer=null;}
     }
     function http(status){
       if(status===401||status===403)stop('API_AUTH_REFUSED_'+status);
@@ -107,25 +113,43 @@ export async function collectApiConversation(expectedPath) {
       if(/[\uE000-\uF8FF]/.test(markdown))warnings.add('Some rich rendering markers are unresolved.');
       return {id:messageId,role,markdown,text:value,...(sources.length?{sources}:{}),...(typeof m.create_time==='number'&&Number.isFinite(m.create_time)?{created_at:m.create_time}:{})};
     }
-    let session=await read('/api/auth/session',false,1024*1024);
+    let session;
+    try{session=await read('/api/auth/session',false,MiB);}catch(e){if(e?.exportCode==='API_PAGE_BYTES_LIMIT')stop('API_SESSION_BYTES_LIMIT');throw e;}
     if(session.status!==200)http(session.status);
     if(!obj(session.data)||typeof session.data.accessToken!=='string'||!/^[\x21-\x7e]{1,16384}$/.test(session.data.accessToken))stop('API_SESSION_UNAVAILABLE');
     token=session.data.accessToken;session=null;
     stage='conversation';
     const plural='/backend-api/conversations/'+id;
-    const route=before=>plural+'?num_turns=100'+(before?'&before='+encodeURIComponent(before):'');
-    let result=await read(route(''),true,32*1024*1024);
+    const route=before=>plural+'?num_turns='+pageTurns+(before?'&before='+encodeURIComponent(before):'');
+    // The page budget bounds peak parsing cost, not total conversation length.
+    // Retry only our own local size refusal, at the same cursor with fewer turns.
+    // No retry for auth, rate limit, transport, schema or server HTTP errors.
+    async function readPage(before){
+      for(;;){
+        try{
+          const result=await read(route(before),true,pageTurns===1?largePageBudget:normalPageBudget);
+          if(result.status===200)largestPageBytes=Math.max(largestPageBytes,result.bytes||0);
+          return result;
+        }catch(e){
+          if(e?.exportCode!=='API_PAGE_BYTES_LIMIT')throw e;
+          if(pageTurns===1)stop('API_SINGLE_TURN_BYTES_LIMIT');
+          pageTurns=Math.max(1,Math.floor(pageTurns/2));sizeAdjustments++;
+        }
+      }
+    }
+    let result=await readPage('');
     let title='',messages=[],mode='';
     if(result.status===404||result.status===405){
       // Only route-not-found on the first plural request permits legacy fallback.
-      result=await read('/backend-api/conversation/'+id,true,32*1024*1024);
+      try{result=await read('/backend-api/conversation/'+id,true,largePageBudget);}catch(e){if(e?.exportCode==='API_PAGE_BYTES_LIMIT')stop('API_LEGACY_BYTES_LIMIT');throw e;}
+      if(result.status===200)largestPageBytes=Math.max(largestPageBytes,result.bytes||0);
       if(result.status!==200)http(result.status);
       const d=result.data;identity(d);
       if(!obj(d.mapping)||!key(d.current_node))stop('API_SCHEMA_UNSUPPORTED');
       if(d.has_more===true||d.is_partial===true||d.next_cursor||d.next_page_token||d.page_info?.has_previous_page||d.page_info?.has_next_page)stop('API_PARTIAL_RESPONSE');
       const seen=new Set(),chain=[];let cursor=d.current_node;
       while(cursor!==null){
-        if(!key(cursor)||seen.has(cursor)||!Object.hasOwn(d.mapping,cursor)||chain.length>=100000)stop('API_INVALID_CHAIN');
+        if(!key(cursor)||seen.has(cursor)||!Object.hasOwn(d.mapping,cursor))stop('API_INVALID_CHAIN');
         seen.add(cursor);const n=d.mapping[cursor];
         if(!obj(n)||!Object.hasOwn(n,'parent')||!Object.hasOwn(n,'message')||(n.id!=null&&n.id!==cursor))stop('API_INVALID_CHAIN');
         if(n.message!==null)chain.push([n.message,cursor]);
@@ -149,15 +173,15 @@ export async function collectApiConversation(expectedPath) {
         const batch=[];
         for(const m of d.messages){
           if(!obj(m)||!key(m.id)||seenIds.has(m.id))stop('API_DUPLICATE_OR_INVALID_MESSAGE');
-          seenIds.add(m.id);if(seenIds.size>100000)stop('API_RESPONSE_LIMIT');
+          seenIds.add(m.id);
           const v=visible(m,m.id);if(v)batch.push(v);
         }
         batches.push(batch);
         if(!d.page_info.has_previous_page)break;
         const cursor=d.page_info.start_cursor;
-        if(!key(cursor)||seenCursors.has(cursor)||pages>=100)stop('API_PAGINATION_LIMIT_OR_LOOP');
+        if(!key(cursor)||seenCursors.has(cursor))stop('API_PAGINATION_LIMIT_OR_LOOP');
         seenCursors.add(cursor);
-        first=false;result=await read(route(cursor),true,32*1024*1024);
+        first=false;result=null;result=await readPage(cursor);
       }
       messages=batches.reverse().flat();mode='paginated_messages';
     }
@@ -167,7 +191,7 @@ export async function collectApiConversation(expectedPath) {
     const safeTitle=typeof title==='string'&&title.trim()?title:'ChatGPT';
     if(safeTitle.includes(token)||messages.some(m=>m.id.includes(token)||m.markdown.includes(token)||m.text.includes(token)||JSON.stringify(m.sources||[]).includes(token)))stop('API_SENSITIVE_OUTPUT');
     warnings.add('Active branch only; structured response validated, actual UI parity and special content not guaranteed.');
-    return {schema:'astor.conversation.v1',title:safeTitle,url:origin+path,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',api:{mode,pages,requests},capture_stats:captureStats,warnings:[...warnings],messages};
+    return {schema:'astor.conversation.v1',title:safeTitle,url:origin+path,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',api:{mode,pages,requests,received_bytes:totalBytes,largest_page_bytes:largestPageBytes,page_turns:pageTurns,size_adjustments:sizeAdjustments},capture_stats:captureStats,warnings:[...warnings],messages};
   }catch(e){return failure(e?.exportCode||(controller.signal.aborted?'API_TIMEOUT':stage==='session'?'API_SESSION_FAILED':'API_REQUEST_FAILED'));}
   finally{token='';controller.abort();clearTimeout(timer);}
 }

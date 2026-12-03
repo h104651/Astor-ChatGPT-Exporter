@@ -17,14 +17,14 @@ const body=JSON.stringify({conversation_id:id,messages:rows.slice(0,2),page_info
 const bytes=new TextEncoder().encode(body);
 globalThis.fetch=async u=>u.endsWith('/api/auth/session')?session(u):response(u,new ReadableStream({start(c){for(const b of bytes)c.enqueue(Uint8Array.of(b));c.close();}}));
 assert.equal((await collectApiConversation(path)).messages[1].markdown,'測試 1 😀');
-globalThis.fetch=async u=>u.endsWith('/api/auth/session')?session(u):response(u,'{}',{'content-length':String(32*1024*1024+1)});
-assert.equal((await collectApiConversation(path)).failure.code,'API_RESPONSE_LIMIT');
-globalThis.fetch=async u=>u.endsWith('/api/auth/session')?session(u):response(u,new Uint8Array(32*1024*1024+1));
-assert.equal((await collectApiConversation(path)).failure.code,'API_RESPONSE_LIMIT');
+globalThis.fetch=async u=>u.endsWith('/api/auth/session')?session(u):response(u,'{}',{'content-length':String(256*1024*1024+1)});
+assert.equal((await collectApiConversation(path)).failure.code,'API_SINGLE_TURN_BYTES_LIMIT');
+globalThis.fetch=async u=>u.endsWith('/api/auth/session')?session(u):response(u,new ReadableStream({start(c){c.enqueue(new Uint8Array(32*1024*1024+1));c.close();}}),{'content-length':String(256*1024*1024+1)});
+assert.equal((await collectApiConversation(path)).failure.code,'API_SINGLE_TURN_BYTES_LIMIT');
 globalThis.fetch=async u=>u.endsWith('/api/auth/session')?session(u):response(u,Uint8Array.of(0xff));
 assert.equal((await collectApiConversation(path)).failure.code,'API_DECODE_ERROR');
 const nativeTimer=globalThis.setTimeout;let delay;
 globalThis.setTimeout=(fn,ms)=>{delay=ms;return nativeTimer(fn,0);};
 globalThis.fetch=async(_u,o)=>new Promise((_,reject)=>o.signal.addEventListener('abort',()=>reject(Error('synthetic')),{once:true}));
-try{assert.equal((await collectApiConversation(path)).failure.code,'API_TIMEOUT');assert.equal(delay,60000);}finally{globalThis.setTimeout=nativeTimer;}
+try{assert.equal((await collectApiConversation(path)).failure.code,'API_TIMEOUT');assert.equal(delay,120000);}finally{globalThis.setTimeout=nativeTimer;}
 console.log('PASS: split UTF-8, size caps, invalid encoding, timeout wiring');

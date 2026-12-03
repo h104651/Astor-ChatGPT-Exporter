@@ -51,3 +51,7 @@
 ## 0.2.5 — local second-resolution filenames
 
 - Use conversation title plus local capture timestamp to seconds for every export format, with -raw suffix for original Markdown. Keep UTC metadata and add explicit local offset to readable and raw text headers. Sanitize Windows filenames and preserve Unicode boundaries. No capture or permissions changes. Same-second collision remains browser-managed.
+
+## 0.2.6 — large conversation capacity
+
+Remove fixed aggregate response bytes, page count, record count and total capture time caps. Bound individual request duration and peak response size; shrink only a locally oversized paginated request at the same cursor, with a larger single-turn/legacy ceiling. Distinct failure diagnostics and large-payload synthetic regressions. No auth or rate-limit retry, no permission changes. Browser resource limits remain.
