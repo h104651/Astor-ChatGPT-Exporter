@@ -34,3 +34,8 @@
 - Local conservative assistant presentation projection, preserve user messages and original assistant text; default readable MD, optional original MD, structured JSON with quality report.
 - Preserve code fences and literal links; unknown references explicitly counted, dynamic display sections kept as literal fallback, no execution. Non-text placeholders counted; no new media download or network calls.
 - API capture unchanged. Real v0.2.1 export verified from user-provided sample; content-quality candidate still requires live acceptance and independent security audit.
+
+## 0.2.3 — preserve evidence before compaction
+
+- Preserve original captured text separately from transformed Markdown; retain unresolved reference evidence inline without breaking tables; keep nested/unclosed dynamic content verbatim. Protect indented fenced code. Apply additional hidden-record exclusions in offline archive mode. Mark unresolved indicators as observed lower bounds.
+- API capture and permissions unchanged. Real sample replay and three local Node suites passed; full CI and live acceptance are separate gates. No real export committed.

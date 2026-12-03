@@ -1,0 +1,35 @@
+name: Exporter regression
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run all Node tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in tests/test_*.mjs; do node "$test"; done
+      - name: Static security checks
+        run: python3 tests/test_security.py
+      - name: Prepare synthetic browser runner
+        run: |
+          python3 -m pip install playwright==1.57.0
+          python3 -m playwright install --with-deps chromium
+          browser="$(python3 -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"
+          sudo ln -sf "$browser" /usr/bin/chromium
+      - name: Run synthetic browser tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in tests/test_*browser.py; do python3 "$test"; done
