@@ -13,12 +13,12 @@ function tagAt(s,i){
   }return null;
 }
 function literal(tag,name){const re=new RegExp('(?:^|\\s)'+name+'\\s*=\\s*(?:"([^"\\n]*)"|\'([^\'\\n]*)\')');const m=re.exec(tag);return m?(m[1]??m[2]):'';}
-function safeUrl(s){if(!/^https?:\/\/[^\s<>"'()\\]+$/i.test(s))return '';try{const u=new URL(s);return u.username||u.password?'':s;}catch{return '';}}
+function safeUrl(s){if(s.includes('|')||!/^https?:\/\/[^\s<>"'()\\]+$/i.test(s))return '';try{const u=new URL(s);return u.username||u.password?'':s;}catch{return '';}}
 function fenced(s,lang=''){const n=Math.max(3,...Array.from(s.matchAll(/`+/g),m=>m[0].length+1));const f='`'.repeat(n);return '\n\n'+f+(/^[\w+-]+$/.test(lang)?lang:'')+'\n'+s.replace(/^\n|\n$/g,'')+'\n'+f+'\n\n';}
 // Collapse redundant blank lines only in successfully projected prose; never
 // touch plain unprojected messages, fenced code, quoted or indented code regions.
 export function compactProjectedWhitespace(s){
-  const lines=s.split('\n'),out=[];let fence=null,removed=0;
+  const lines=s.split('\n'),out=[];let fence=null,inlineRun=0,removed=0;
   const quoteLine=l=>/^[ \t]*>/.test(l),indented=l=>/^(?: {4}|\t)/.test(l);
   for(let i=0;i<lines.length;){
     const line=lines[i];
@@ -28,10 +28,24 @@ export function compactProjectedWhitespace(s){
       else if(fm[1][0]===fence.ch&&fm[1].length>=fence.n&&!fm[2].trim())fence=null;
       out.push(line);i++;continue;
     }
-    if(fence||line.trim()){out.push(line);i++;continue;}
+    if(fence){out.push(line);i++;continue;}
+    if(line.trim()){
+      // A Markdown inline code span may cross physical lines. If uncertain,
+      // keep all whitespace until an equal-length closing delimiter.
+      if(!indented(line)&&!quoteLine(line)){
+        for(const match of line.matchAll(/`+/g)){
+          let backslashes=0;for(let j=match.index-1;j>=0&&line[j]==='\\';j--)backslashes++;
+          if(backslashes%2)continue;
+          if(!inlineRun)inlineRun=match[0].length;
+          else if(inlineRun===match[0].length)inlineRun=0;
+        }
+      }
+      out.push(line);i++;continue;
+    }
+    if(inlineRun){out.push(line);i++;continue;}
     let j=i+1;while(j<lines.length&&!lines[j].trim())j++;
     const prev=lines[i-1]||'',next=lines[j]||'';
-    if(indented(prev)||indented(next)||quoteLine(prev)||quoteLine(next)){out.push(...lines.slice(i,j));}
+    if(indented(prev)||indented(next)||quoteLine(prev)||quoteLine(next)){for(let k=i;k<j;k++)out.push(lines[k]);}
     else {out.push('');removed+=j-i-1;}
     i=j;
   }
@@ -46,6 +60,15 @@ function sourceMap(sources){
     else if(!map.has(s.id))map.set(s.id,s.url);
   }
   return map;
+}
+function citationIds(tag){
+  const one=literal(tag,'ref');if(one)return [one];
+  const list=/\brefs\s*=\s*\{\s*(\[[^\r\n]{0,8192}\])\s*\}/.exec(tag);
+  if(!list)return [];
+  try{
+    const ids=JSON.parse(list[1]);
+    return Array.isArray(ids)&&ids.length<=128&&ids.every(x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x))?[...new Set(ids)]:[];
+  }catch{return [];}
 }
 export function cleanAssistantMarkdown(s,sources=[]){
   const stats={converted_tags:0,unresolved_references:0,unresolved_dynamic:0,unresolved_media:0,unresolved_markup:0,resolved_references:0,compacted_blank_lines:0};
@@ -80,7 +103,12 @@ export function cleanAssistantMarkdown(s,sources=[]){
       if(end<0){out+=raw;stats.unresolved_markup++;i=t.end;continue;}
       const body=s.slice(t.end,end);out+=name==='CodeBlock'?fenced(body,literal(raw,'language')):body;stats.converted_tags+=2;i=end+close.length;continue;
     }
-    if(['Cite','FileCite','MemoryCite'].includes(name)&&t.self){stats.converted_tags++;if(name!=='MemoryCite'){const ref=name==='Cite'?literal(raw,'ref'):'';const url=refs.get(ref);if(url){stats.resolved_references++;out+=' [來源]('+url+')';}else{stats.unresolved_references++;out+=' [來源未還原] '+literalBlock(raw);}}i=t.end;continue;}
+    if(['Cite','FileCite','MemoryCite'].includes(name)&&t.self){stats.converted_tags++;if(name!=='MemoryCite'){
+        const ids=name==='Cite'?citationIds(raw):[];
+        const missing=[];
+        for(const ref of ids){const url=refs.get(ref);if(url){stats.resolved_references++;out+=' [來源]('+url+')';}else missing.push(ref);}
+        if(!ids.length||missing.length){stats.unresolved_references+=missing.length||1;out+=' [來源未還原] '+literalBlock(raw);}
+      }i=t.end;continue;}
     if(['AsyncImage','AsyncImageGroup','AsyncVideo'].includes(name)&&t.self){const label=literal(raw,'alt')||literal(raw,'query');out+='\n[媒體未匯出'+(label?'：'+label:'')+']\n';stats.unresolved_media++;stats.converted_tags++;i=t.end;continue;}
     if(name==='Entity'&&t.self){const value=literal(raw,'value');if(value)out+=value;else{out+=raw;stats.unresolved_markup++;}stats.converted_tags++;i=t.end;continue;}
     if(decoration.has(name)&&t.self){if(name==='divider')out+='\n';if(name==='icon'){const label=literal(raw,'name');const symbol={'check-circle-filled':'✓','check-circle':'✓','check-square':'✓','check':'✓','x-circle':'✗','x':'✗','alert-triangle':'⚠','shield-alert':'⚠'}[label];if(symbol)out+=symbol;}stats.converted_tags++;i=t.end;continue;}
@@ -106,7 +134,7 @@ export function cleanAssistantMarkdown(s,sources=[]){
   }
   if(stack.length)stats.unresolved_markup+=stack.length;
   // A structural mismatch can change meaning: use original for that entire message.
-  if(stats.unresolved_markup){stats.converted_tags=0;warnings.add('Unrecognized, dynamic or unbalanced presentation markup retained verbatim.');return {markdown:s,stats,warnings:[...warnings],fallback:true};}
+  if(stats.unresolved_markup){stats.converted_tags=0;stats.unresolved_references+=stats.resolved_references;stats.resolved_references=0;stats.compacted_blank_lines=0;warnings.add('Unrecognized, dynamic or unbalanced presentation markup retained verbatim.');return {markdown:s,stats,warnings:[...warnings],fallback:true};}
   if(stats.unresolved_dynamic)warnings.add('Dynamic display sections retained as literal text; not evaluated.');
   if(stats.unresolved_references)warnings.add('Some citation/link destinations were not available as literal URLs.');
   if(stats.unresolved_media)warnings.add('Media descriptions retained; media files not retrieved.');

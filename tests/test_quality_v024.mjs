@@ -19,3 +19,13 @@ const ambiguous=cleanAssistantMarkdown('<Cite ref="sourceA"/>',[...sources,{id:'
 const c={title:'Synthetic',exported_at:'2026-12-03T00:00:00Z',warnings:[],source:'same_origin_session_api',capture_stats:{non_text_parts:1,unsupported_records:2,empty_text_records:0},messages:[{role:'user',text:'[Non-text part omitted]',markdown:'[Non-text part omitted]'},{role:'assistant',text:'Mention [Non-text part omitted]',markdown:'Mention [Non-text part omitted]'}]};
 const q=prepareExport(c);assert.equal(q.quality.non_text_placeholders,2);assert.equal(q.quality.non_text_parts,1);assert.equal(q.quality.unsupported_records,2);assert(formatConversation(q,'md').includes('Non-text parts observed: 1'));assert(formatConversation(q,'md').includes('Non-text placeholder mentions: 2'));
 console.log('PASS: whitespace/code protection, balanced block isolation, table text, exact source mapping/conflict, capture counts distinct from prose mentions');
+
+const multi=cleanAssistantMarkdown('<Cite refs={["sourceA","sourceB","missing"]}/>',[...sources,{id:'sourceB',url:'https://example.com/b'}]);
+assert.equal(multi.stats.resolved_references,2);assert.equal(multi.stats.unresolved_references,1);
+assert(multi.markdown.includes('https://example.com/source')&&multi.markdown.includes('https://example.com/b')&&multi.markdown.includes('missing'));
+const malformed='<card><Cite ref="sourceA"/><box>unbalanced</card>';
+const fallback=cleanAssistantMarkdown(malformed,sources);
+assert(fallback.fallback);assert.equal(fallback.markdown,malformed);assert.equal(fallback.stats.resolved_references,0);assert(fallback.stats.unresolved_references>=1);
+const inline='text `code\n\n\ncontinued` end';assert.equal(compactProjectedWhitespace(inline).markdown,inline);
+const tablePipe=cleanAssistantMarkdown('<Cite ref="sourceA"/>',[{id:'sourceA',url:'https://example.com/a|b'}]);assert.equal(tablePipe.stats.resolved_references,0);
+console.log('PASS: multiple source IDs, partial reference recovery, fallback accounting, multiline inline-code whitespace, table delimiter safety');
