@@ -1,0 +1,7 @@
+__pycache__/
+node_modules/
+conversations*.json
+chat.html
+exports/
+.env*
+*.zip
