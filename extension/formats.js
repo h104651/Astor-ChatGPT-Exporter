@@ -1,12 +1,12 @@
 // Pure local serialization. Never renders conversation content as HTML.
 export function formatConversation(c, format) {
   if(format==='json')return JSON.stringify(c,null,2)+'\n';
-  if(!['md','txt'].includes(format))throw Error('Unsupported format');
-  const md=format==='md';
-  const header=[(md?'# ':'')+c.title,`Source: ${c.url||'local archive'}`,`Exported: ${c.exported_at}`,`Messages: ${c.messages.length}`,`Completeness: ${c.completeness}`, ...c.warnings.map(w=>'Warning: '+w)].join('\n');
-  return header+'\n\n'+c.messages.map((m,i)=>`${md?'## ':''}${i+1}. ${m.role==='user'?'User':'ChatGPT'}\n\n${(md?m.markdown:m.text)||m.markdown||''}`).join('\n\n---\n\n')+'\n';
+  if(!['md','md-raw','txt'].includes(format))throw Error('Unsupported format');
+  const md=format!=='txt', raw=format==='md-raw';
+  const header=[(md?'# ':'')+c.title,`Source: ${c.url||'local archive'}`,`Exported: ${c.exported_at}`,`Messages: ${c.messages.length}`,`Completeness: ${c.completeness}`, ...(c.quality?['UI parity: '+c.quality.ui_parity,'Export variant: '+(raw?'original':'readable'),'User messages: '+c.quality.users,'Assistant messages: '+c.quality.assistants,'Converted messages: '+c.quality.converted_messages,'Original fallback messages: '+c.quality.raw_fallback_messages,'Non-text placeholders: '+c.quality.non_text_placeholders,'Unresolved references: '+c.quality.unresolved_references,'Unresolved display sections: '+c.quality.unresolved_dynamic,'Media not retrieved: '+c.quality.unresolved_media]:[]),...(c.api?['API mode: '+c.api.mode,'API pages: '+c.api.pages,'API requests: '+c.api.requests]:[]),...(Number.isFinite(c.elapsed_ms)?['Capture elapsed (ms): '+c.elapsed_ms]:[]),...c.warnings.map(w=>'Warning: '+w)].join('\n');
+  return header+'\n\n'+c.messages.map((m,i)=>`${md?'## ':''}${i+1}. ${m.role==='user'?'User':'ChatGPT'}\n\n${raw?(m.original_markdown??m.markdown??m.text??''):((md?m.markdown:m.text)||m.markdown||'')}`).join('\n\n---\n\n')+'\n';
 }
-export function filename(c,format){return (c.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[. ]+$/g,'').slice(0,100)||'ChatGPT')+'-'+c.exported_at.slice(0,10)+'.'+format;}
+export function filename(c,format){return (c.title.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[. ]+$/g,'').slice(0,100)||'ChatGPT')+'-'+c.exported_at.slice(0,10)+(format==='md-raw'?'-raw.md':'.'+format);}
 // Optional offline import of official ChatGPT conversations.json, never raw credential data.
 export function fromArchive(item){
   if(!item||typeof item.mapping!=='object'||!item.mapping||!item.current_node)throw Error('Missing mapping/current_node');

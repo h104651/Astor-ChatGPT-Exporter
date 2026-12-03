@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {cleanAssistantMarkdown,prepareExport} from '../extension/clean.js';
+const raw='<card gap={2}><title>測試</title><row><icon name="check-circle-filled"/> PASS</row><Link url="https://example.com/doc">文件</Link><Cite ref="fake"/><button onClick={()=>GenUI.openUrl("https://example.com/file")}>Download</button></card>';
+let r=cleanAssistantMarkdown(raw);
+assert(!r.fallback);assert(r.markdown.includes('測試'));assert(r.markdown.includes('✓ PASS'));assert(r.markdown.includes('[文件](https://example.com/doc)'));assert(r.markdown.includes('[Download](https://example.com/file)'));assert.equal(r.stats.unresolved_references,1);
+assert(!r.markdown.includes('<card'));
+const code='```js\nconst x = "<card>literal</card>";\n  x();\n```\n`<icon />`';
+assert.equal(cleanAssistantMarkdown(code).markdown,code);
+r=cleanAssistantMarkdown('<CodeBlock language="js">const x = 1;\n  x;</CodeBlock>');assert(r.markdown.includes('```js\nconst x = 1;\n  x;\n```'));
+r=cleanAssistantMarkdown('<card><box>keep me</card>');assert(r.fallback);assert.equal(r.markdown,'<card><box>keep me</card>');
+r=cleanAssistantMarkdown('<card>{#each things as x}<text>{x}</text>{/each}</card>');assert.equal(r.stats.unresolved_dynamic,1);assert(r.markdown.includes('{x}'));
+r=cleanAssistantMarkdown('<Link url={unknown}>保留文字</Link>');assert(r.markdown.includes('保留文字'));assert.equal(r.stats.unresolved_references,1);
+r=cleanAssistantMarkdown('<Link url="javascript:alert(1)">unsafe</Link>');assert(!r.markdown.includes('javascript:'));assert.equal(r.stats.unresolved_references,1);
+const c={warnings:[],messages:[{role:'user',markdown:raw,text:raw},{role:'assistant',markdown:raw,text:raw},{role:'user',markdown:'[Non-text part omitted]',text:'[Non-text part omitted]'}]};
+const p=prepareExport(c);assert.equal(p.messages.length,3);assert.equal(p.messages[0].markdown,raw);assert.equal(p.messages[1].original_markdown,raw);assert.equal(p.quality.non_text_placeholders,1);assert.equal(p.quality.users,2);assert.equal(p.quality.assistants,1);assert.equal(c.messages[1].markdown,raw);assert.equal(p.quality.ui_parity,'unverified');
+console.log('PASS: visible text, status icons, literal links, citations, code, user/raw preservation, malformed and dynamic fallback, unsafe URL rejection');

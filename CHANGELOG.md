@@ -28,3 +28,9 @@
 
 - User-approved ephemeral session authorization, never return credentials to popup, no persistence, no new permissions. New plural paginated endpoint first, legacy singular fallback only on first-page 404/405. Explicitly fail closed on auth/rate-limit failures, page gaps/loops/duplicates, identity mismatch, size/time caps. Citation-marker conversion limited to webpage references. No live acceptance claim.
 - Public behavioral references: https://github.com/ThierryAbalea/chatgpt-conversation-export/blob/main/docs/format.md ; https://github.com/rashidazarang/chatgpt-chat-exporter . Independent implementation, not copied upstream code.
+
+## 0.2.2 — readable exports and loss accounting
+
+- Local conservative assistant presentation projection, preserve user messages and original assistant text; default readable MD, optional original MD, structured JSON with quality report.
+- Preserve code fences and literal links; unknown references explicitly counted, dynamic display sections kept as literal fallback, no execution. Non-text placeholders counted; no new media download or network calls.
+- API capture unchanged. Real v0.2.1 export verified from user-provided sample; content-quality candidate still requires live acceptance and independent security audit.

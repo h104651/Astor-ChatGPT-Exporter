@@ -1,4 +1,4 @@
-# Astor ChatGPT Exporter v0.2.1 — acceptance candidate
+# Astor ChatGPT Exporter v0.2.2 — content-quality candidate
 
 Independent private-use Edge/Chromium extension. Not affiliated with OpenAI. Current branch is experimental, not a production release.
 
@@ -28,3 +28,6 @@ See docs/API-V021-VALIDATION.md for actual results and outstanding gates. TEST-R
 
 ## GitHub
 Private repository h104651/Astor-ChatGPT-Exporter. PR #2 DOM fallback; PR #4 stacked API First; Issue #3. All changes/evidence committed. Do not commit actual chat exports, account credentials or request headers. No upstream source copied. Review and live gate required before merge.
+
+## v0.2.2 文字品質
+預設乾淨 Markdown；另提供原始 Markdown（-raw.md），JSON 保存可見訊息的原始與清理文字。僅做本機保守轉換，使用者正文不改寫，程式碼保留；不執行排版表達式，無法解析時保留原文。未取得的引用網址、媒體、動態區塊與原文回退均有計數，不能宣稱 UI 100% 還原。API、授權、分頁及權限不變；真實會話的圖片及暫時進度訊息尚未完整保存。測試：node tests/test_clean.mjs。見 docs/CONTENT-QUALITY-V022.md。
