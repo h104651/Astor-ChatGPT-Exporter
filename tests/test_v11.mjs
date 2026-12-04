@@ -26,3 +26,17 @@ await assert.rejects(restoreJsonl(lines.slice(0,-1)),/BOUNDARY/);
 const bad=lines.slice();const ix=bad.findIndex(s=>s.includes('"kind":"item","name":"messages"'));bad.splice(ix,1);await assert.rejects(restoreJsonl(bad));
 assert.equal(handoffStats(big).message_count,2);assert(handoffStats(big).body_utf8_bytes>4000000);
 console.log('PASS: mentioned evidence and offsets, non-inferred continuation, append/edit/reorder/regenerate delta reconstruction, mismatches, lossless large JSONL and interrupted stream refusal');
+
+const shaFile='f'.repeat(64);
+const hashes=await buildHandoff(capture([msg('u','user','File SHA-256: '+shaFile+'\n分支：feat/zh\n'+ 'b'.repeat(40))]));
+const ei=await buildEvidenceIndex(hashes);
+assert(ei.entries.some(x=>x.type==='hash_candidate'&&x.value===shaFile));
+assert(!ei.entries.some(x=>x.type==='commit'));
+assert(ei.entries.some(x=>x.type==='branch'&&x.value==='feat/zh'));
+const bigNext=await buildHandoff(capture([a,msg('long','assistant',huge),msg('new','user','only new text')]));
+const smallDelta=await buildDelta(big,bigNext);
+assert.equal(smallDelta.counts.unchanged,2);
+assert(!smallDelta.operations.some(x=>x.row?.body===huge));
+assert(JSON.stringify(smallDelta).length<JSON.stringify(bigNext).length/20);
+assert.deepEqual(await applyDelta(big,smallDelta),bigNext);
+console.log('PASS: generic file hashes not classified as commits; Chinese branch label; large unchanged body not repeated in append delta');

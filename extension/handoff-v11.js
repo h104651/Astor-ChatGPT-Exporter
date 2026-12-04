@@ -42,10 +42,10 @@ export async function buildEvidenceIndex(v){
       // Explicit contextual labels only; no inferred "latest" or execution.
       const patterns=[
         ['repository',/\b(?:repository|repo)\s*[:：=]\s*[\x60*]*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)/gi],
-        ['branch',/\b(?:branch|分支)\s*[:：=]\s*[\x60*]*([A-Za-z0-9_.\/-]+)/gi],
+        ['branch',/(?:\bbranch|分支)\s*[:：=]\s*[\x60*]*([A-Za-z0-9_.\/-]+)/gi],
         ['branch',/分支\s*[:：=]?\s*\x60([A-Za-z0-9_.\/-]+)\x60/g],
-        ['commit',/\b(?:commit(?:\s+sha)?|sha(?:-?256)?|head)\s*[:：=]?\s*[\x60*]*([a-f0-9]{7,64})\b/gi],
-        ['commit',/\b([a-f0-9]{64}|[a-f0-9]{40})\b/gi],
+        ['commit',/\b(?:commit(?:\s+sha)?|head)\s*[:：=]?\s*[\x60*]*([a-f0-9]{7,64})\b/gi],
+        ['hash_candidate',/\b([a-f0-9]{64}|[a-f0-9]{40})\b/gi],
         ['pr',/\bPR\s*#\s*(\d+)\b/gi],
         ['ci_run',/\b(?:CI\s*Run(?:\s*ID)?|run_id|workflow\s+run)\s*[:：=]?\s*[\x60*]*(\d+)\b/gi],
         ['test_result_mention',/\b(PASS(?:ED)?|FAIL(?:ED)?|\d+\s+passed(?:,\s*\d+\s+failed)?)\b/gi],
@@ -152,7 +152,7 @@ export async function restoreJsonl(input){
   if(head?.schema!=='astor.handoff-jsonl.v1.1'||head.kind!=='header'||end?.kind!=='end'||end.source_digest!==head.source_digest||!Array.isArray(head.keys)||new Set(head.keys).size!==head.keys.length)throw Error('JSONL_INVALID_BOUNDARY');
   const fields=new Map(),sidecars=new Map(),counts=new Map();
   for(const r of records){
-    if(r.kind==='sidecar'){if(sidecars.has(r.name)||!await verifyDigest(r.value)||r.value.source_digest!==head.source_digest)throw Error('JSONL_INVALID_SIDECAR');sidecars.set(r.name,r.value);continue;}
+    if(r.kind==='sidecar'){if(!['evidence_index','continuation'].includes(r.name)||sidecars.has(r.name)||!await verifyDigest(r.value)||r.value.source_digest!==head.source_digest)throw Error('JSONL_INVALID_SIDECAR');sidecars.set(r.name,r.value);continue;}
     if(!head.keys.includes(r.name))throw Error('JSONL_UNKNOWN_SECTION');
     if(r.kind==='section'||r.kind==='value'){
       if(fields.has(r.name))throw Error('JSONL_DUPLICATE_SECTION');
