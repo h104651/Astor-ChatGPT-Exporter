@@ -182,7 +182,7 @@ export async function collectApiConversation(expectedPath) {
       }
     }
     let result=await readPage('');
-    let title='',messages=[],mode='';
+    let title='',messages=[],mode='',branchAnchor=null,anchorPages=0;
     if(result.status===404||result.status===405){
       // Only route-not-found on the first plural request permits legacy fallback.
       try{result=await read('/backend-api/conversation/'+id,true,largePageBudget);}catch(e){if(e?.exportCode==='API_PAGE_BYTES_LIMIT')stop('API_LEGACY_BYTES_LIMIT');throw e;}
@@ -191,6 +191,7 @@ export async function collectApiConversation(expectedPath) {
       const d=result.data;identity(d);
       if(!obj(d.mapping)||!key(d.current_node))stop('API_SCHEMA_UNSUPPORTED');
       if(d.has_more===true||d.is_partial===true||d.next_cursor||d.next_page_token||d.page_info?.has_previous_page||d.page_info?.has_next_page)stop('API_PARTIAL_RESPONSE');
+      branchAnchor=d.current_node;anchorPages=1;
       const seen=new Set(),chain=[];let cursor=d.current_node;
       while(cursor!==null){
         if(!key(cursor)||seen.has(cursor)||!Object.hasOwn(d.mapping,cursor))stop('API_INVALID_CHAIN');
@@ -203,7 +204,7 @@ export async function collectApiConversation(expectedPath) {
       title=d.title;pages=1;mode='legacy_mapping';
     }else{
       const seenIds=new Set(),seenCursors=new Set(),batches=[];
-      let first=true,previousCurrent=null;
+      let first=true;
       for(;;){
         if(result.status!==200)http(result.status);
         const d=result.data;identity(d);pages++;
@@ -211,8 +212,13 @@ export async function collectApiConversation(expectedPath) {
         if(d.is_partial===true||d.has_more===true)stop('API_PARTIAL_RESPONSE');
         if(first){
           if(d.page_info.has_next_page)stop('API_PARTIAL_RESPONSE');
-          title=d.title;previousCurrent=d.current_node??null;
-        }else if(previousCurrent!=null&&d.current_node!=null&&d.current_node!==previousCurrent)stop('API_CONVERSATION_CHANGED');
+          title=d.title;
+        }
+        if(d.current_node!=null){
+          if(!key(d.current_node))stop('API_SCHEMA_UNSUPPORTED');
+          if(branchAnchor!==null&&d.current_node!==branchAnchor)stop('API_CONVERSATION_CHANGED');
+          branchAnchor=d.current_node;anchorPages++;
+        }
         if(!d.messages.length)stop('API_EMPTY_PAGE');
         const batch=[];
         for(let recordIndex=0;recordIndex<d.messages.length;recordIndex++){
@@ -236,7 +242,7 @@ export async function collectApiConversation(expectedPath) {
     const safeTitle=typeof title==='string'&&title.trim()?title:'ChatGPT';
     if(safeTitle.includes(token)||JSON.stringify(audit).includes(token)||messages.some(m=>m.id.includes(token)||m.markdown.includes(token)||m.text.includes(token)||JSON.stringify([m.sources||[],m.parts_layout,m.attachment_descriptors]).includes(token)))stop('API_SENSITIVE_OUTPUT');
     warnings.add('Active branch only; structured response validated, actual UI parity and special content not guaranteed.');
-    return {schema:'astor.conversation.v1',title:safeTitle,url:origin+path,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',api:{mode,pages,requests,received_bytes:totalBytes,largest_page_bytes:largestPageBytes,page_turns:pageTurns,size_adjustments:sizeAdjustments},capture_stats:captureStats,record_audit:audit,branch_evidence:{scope:'active_branch_only',method:mode,terminal_boundary_observed:true,ui_parity:'unverified'},warnings:[...warnings],messages};
+    return {schema:'astor.conversation.v1',title:safeTitle,url:origin+path,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',api:{mode,pages,requests,received_bytes:totalBytes,largest_page_bytes:largestPageBytes,page_turns:pageTurns,size_adjustments:sizeAdjustments},capture_stats:captureStats,record_audit:audit,branch_evidence:{scope:'active_branch_only',method:mode,terminal_boundary_observed:true,ui_parity:'unverified',anchor_status:anchorPages===0?'not_supplied':anchorPages===pages?'consistent_on_all_pages':'partially_supplied',anchor_pages_observed:anchorPages,visible_anchor_id:messages.some(m=>m.id===branchAnchor)?branchAnchor:null},warnings:[...warnings],messages};
   }catch(e){return failure(e?.exportCode||(controller.signal.aborted?'API_TIMEOUT':stage==='session'?'API_SESSION_FAILED':'API_REQUEST_FAILED'));}
   finally{token='';controller.abort();clearTimeout(timer);}
 }

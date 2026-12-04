@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {buildHandoff,verifyHandoff} from '../extension/handoff.js';
+import {buildEvidenceIndex,buildContinuation,buildDelta,applyDelta,jsonlParts,restoreJsonl,handoffStats} from '../extension/handoff-v11.js';
+const uuid='12345678-1234-1234-1234-123456789abc';
+const msg=(id,role,text,extra={})=>({id,role,text,created_at:1,...extra});
+const capture=messages=>({title:'Synthetic research',url:'https://chatgpt.com/c/'+uuid,exported_at:'2026-12-04T00:00:00Z',source:'same_origin_session_api',completeness:'api_active_chain_validated',messages,warnings:[]});
+const a=msg('u','user','Repository: org/repo\nBranch: feat/research\n下一步');
+const b=msg('a','assistant','CI PASS\nCommit: '+'a'.repeat(40)+'\nhttps://github.com/org/repo/pull/4\nhttps://github.com/org/repo/actions/runs/123\n'+String.fromCharCode(96)+'extension/handoff.js'+String.fromCharCode(96));
+const v=await buildHandoff(capture([a,b]));
+const e=await buildEvidenceIndex(v);
+for(const type of ['repository','branch','commit','pr','ci_run','url','file_path_candidate','test_result_mention'])assert(e.entries.some(x=>x.type===type),type);
+assert(e.entries.every(x=>x.verification==='MENTIONED_NOT_VERIFIED'));
+for(const x of e.entries){const body=v.messages[x.message_sequence-1].body;assert(x.location.start_utf16>=0);assert(body.slice(x.location.start_utf16,x.location.end_utf16).includes(x.value)||x.context==='github_url'||x.repository);}
+const co=await buildContinuation(v,e);assert(co.candidate_lines.length);assert.equal(co.current_status,null);assert.equal(co.semantic_status,'NOT_INFERRED_READ_ORIGINAL_EVIDENCE');assert.equal(co.latest_message.message_id,'a');
+const more=await buildHandoff(capture([a,b,msg('new','user','new text')]));
+let d=await buildDelta(v,more);assert.equal(d.counts.unchanged,2);assert.equal(d.counts.added,1);assert(!JSON.stringify(d).includes(b.text));assert.deepEqual(await applyDelta(v,d),more);
+const altered=await buildHandoff(capture([msg('a','assistant','edited'),a,msg('regen','assistant','replacement')]));
+d=await buildDelta(more,altered);assert.equal(d.counts.modified_body,1);assert.equal(d.counts.metadata_or_order_changed,1);assert.deepEqual(d.removed_from_active_branch,['new']);assert.equal(d.transition,'active_snapshot_changed_cause_unverified');assert.deepEqual(await applyDelta(more,d),altered);
+await assert.rejects(applyDelta(v,d),/DELTA_BASE/);
+await assert.rejects(buildDelta(v,await buildHandoff({...capture([a,b]),url:'https://chatgpt.com/c/22345678-1234-1234-1234-123456789abc'})),/MISMATCH/);
+await assert.rejects(buildDelta(v,await buildHandoff(capture([a,a]))),/DUPLICATE/);
+const huge='原始😀\n'.repeat(600000);
+const big=await buildHandoff(capture([a,msg('long','assistant',huge)]));assert.equal(big.messages[1].body,huge);
+const lines=await jsonlParts(big),back=await restoreJsonl(lines.join(''));assert.deepEqual(back.handoff,big);assert(await verifyHandoff(back.handoff));assert.equal(back.handoff.messages[1].body,huge);
+await assert.rejects(restoreJsonl(lines.slice(0,-1)),/BOUNDARY/);
+const bad=lines.slice();const ix=bad.findIndex(s=>s.includes('"kind":"item","name":"messages"'));bad.splice(ix,1);await assert.rejects(restoreJsonl(bad));
+assert.equal(handoffStats(big).message_count,2);assert(handoffStats(big).body_utf8_bytes>4000000);
+console.log('PASS: mentioned evidence and offsets, non-inferred continuation, append/edit/reorder/regenerate delta reconstruction, mismatches, lossless large JSONL and interrupted stream refusal');

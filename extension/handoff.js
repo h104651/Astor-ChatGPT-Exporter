@@ -71,9 +71,9 @@ export async function buildHandoff(c){
     }
     const attachmentStart=attachments.length;
     for(const descriptor of m.attachment_descriptors||[]){
-      attachments.push({message_sequence:sequence,...(typeof descriptor.name==='string'?{name:redact(descriptor.name)}:{}),...(typeof descriptor.mime_type==='string'?{mime_type:redact(descriptor.mime_type)}:{}),...(Number.isSafeInteger(descriptor.size_bytes)?{size_bytes:descriptor.size_bytes}:{}),status:'metadata_only_not_retrieved'});
+      attachments.push({message_sequence:sequence,...(typeof descriptor.name==='string'?{name:redact(descriptor.name)}:{}),...(typeof descriptor.mime_type==='string'?{mime_type:redact(descriptor.mime_type)}:{}),...(Number.isSafeInteger(descriptor.size_bytes)?{size_bytes:descriptor.size_bytes}:{}),status:'metadata_only_not_retrieved',reason:'attachment_bytes_not_obtained_from_verified_public_source'});
     }
-    for(const part of m.parts_layout||[])if(part.kind==='non_text')attachments.push({message_sequence:sequence,part_index:part.index,content_type:redact(part.content_type),status:'non_text_part_not_retrieved'});
+    for(const part of m.parts_layout||[])if(part.kind==='non_text')attachments.push({message_sequence:sequence,part_index:part.index,content_type:redact(part.content_type),status:'non_text_part_not_retrieved',reason:'non_text_part_has_no_verified_export_adapter'});
     // No inferred tool association. Existing mounted evidence is optional,
     // explicitly additional, and omitted if identical/contained in the body.
     const supplementStart=supplements.length,s=m.rendered_supplement;

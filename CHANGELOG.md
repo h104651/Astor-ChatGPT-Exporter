@@ -59,3 +59,7 @@ Remove fixed aggregate response bytes, page count, record count and total captur
 ## 0.2.7 — AI handoff candidate
 
 Add safe record inventory and unsupported candidate ledger, original-body handoff with index, visible message identifiers/timestamps, attachment descriptors, references, known-secret masking and SHA-256 verification. No raw unknown payloads or unverified tool content. Existing formats and long-chat transport preserved. Live semantic acceptance pending.
+
+## 0.2.8 — additive AI Handoff v1.1
+
+Preserve v1 and adaptive transport; add visible branch anchor coverage, evidence/continuation sidecars, verified snapshot delta and lossless JSONL framing, actual download bytes and heuristic body token estimate. No external verification or semantic inference; no hidden tool or attachment download adapter without verified public provenance.

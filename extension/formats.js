@@ -40,8 +40,8 @@ function safeFilenameTitle(title){
   return name;
 }
 export function filename(c,format){
-  if(!['md','md-raw','txt','json','handoff'].includes(format))throw Error('Unsupported format');
-  return safeFilenameTitle(c.title)+'_'+localExportTime(c.exported_at).stamp+(format==='md-raw'?'-raw.md':format==='handoff'?'-handoff.json':'.'+format);
+  if(!['md','md-raw','txt','json','handoff','handoff-jsonl','evidence','continuation','delta'].includes(format))throw Error('Unsupported format');
+  return safeFilenameTitle(c.title)+'_'+localExportTime(c.exported_at).stamp+(format==='md-raw'?'-raw.md':format==='handoff'?'-handoff.json':format==='handoff-jsonl'?'-handoff.jsonl':format==='evidence'?'-evidence_index.json':format==='continuation'?'-continuation.json':format==='delta'?'-delta.json':'.'+format);
 }
 // Optional offline import of official ChatGPT conversations.json, never raw credential data.
 export function fromArchive(item){
