@@ -15,3 +15,9 @@ assert(await verifyHandoff(JSON.parse(JSON.stringify(h))));const changed=structu
 assert(filename(c,'handoff').endsWith('-handoff.json'));assert.equal(redactKnownSecrets('Commit 0123456789abcdef0123456789abcdef01234567').count,0);
 const huge='資料😀'.repeat(700000);const long=await buildHandoff({...c,messages:[{role:'user',id:'large',text:huge,markdown:huge}]});assert.equal(long.messages[0].body,huge);assert(await verifyHandoff(long));
 console.log('PASS: original body, index, IDs/times, references/attachments, secret masking, SHA-256 tamper detection, large message without truncation');
+
+assert.equal(redactKnownSecrets('const password = process.env.PASSWORD;').text,'const password = process.env.PASSWORD;');
+assert.equal(redactKnownSecrets('password: string').text,'password: string');
+assert(!redactKnownSecrets('password="quoted\\\"synthetic-secret"').text.includes('synthetic-secret'));
+assert(!redactKnownSecrets('log\\nBearer SYNTHETIC_SECRET_1234').text.includes('SYNTHETIC_SECRET_1234'));
+console.log('PASS: escaped authorization log, quoted secret and ordinary code references');

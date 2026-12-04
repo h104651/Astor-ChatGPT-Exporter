@@ -6,11 +6,18 @@ const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-25
 export function redactKnownSecrets(value){
   let text=String(value??''),count=0;
   const mask=(pattern,replacement)=>{text=text.replace(pattern,(...args)=>{count++;return typeof replacement==='function'?replacement(...args):replacement;});};
-  mask(/(\bBearer[ \t]+)[A-Za-z0-9._~+\/=-]{8,}/gi,(_m,p)=>p+'[REDACTED]');
+  mask(/((?:\b|(?<=\\[nr]))Bearer[ \t]+)[A-Za-z0-9._~+\/=-]{8,}/gi,(_m,p)=>p+'[REDACTED]');
   mask(/\b(?:sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16})\b/g,'[REDACTED]');
   mask(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,'[REDACTED]');
   mask(/(-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----)[\s\S]*?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g,'[REDACTED PRIVATE KEY]');
-  mask(/((?:"|')?(?:password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|authorization|cookie)(?:"|')?[ \t]*[:=][ \t]*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\]]+)/gi,(_m,p)=>p+'[REDACTED]');
+  // Quoted secret assignments (including escaped characters) are masked.
+  // Ordinary code references, type names and environment variable references
+  // are not literals; do not rewrite them based solely on a variable name.
+  mask(/((?:"|')?(?:password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|authorization|cookie)(?:"|')?[ \t]*[:=][ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')/gi,(_m,p)=>p+'[REDACTED]');
+  mask(/((?:"|')?(?:password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|authorization|cookie)(?:"|')?[ \t]*[:=][ \t]*)([A-Za-z0-9_+/!@#$%^&*~.-]{8,})(?=$|[\s,;}\]])/gi,(m,p,v)=>{
+    if(/^(?:process\.env\.|os\.environ\.|env\.|config\.|settings\.|self\.|this\.)/.test(v)||/^(?:undefined|null|REDACTED)$/i.test(v)){count--;return m;}
+    return p+'[REDACTED]';
+  });
   mask(/([?&](?:access[_-]?token|refresh[_-]?token|token|auth|signature|sig|api[_-]?key|x-amz-[a-z-]+)=)[^&\s"'<>]+/gi,(_m,p)=>p+'[REDACTED]');
   return {text,count};
 }
@@ -85,7 +92,7 @@ export async function buildHandoff(c){
   }
   const recordAudit=c.record_audit?{
     schema:c.record_audit.schema,observed_records:c.record_audit.observed_records,
-    dispositions:c.record_audit.dispositions,unsupported_types:c.record_audit.unsupported_types,
+    dispositions:c.record_audit.dispositions,unsupported_types:Object.fromEntries(Object.entries(c.record_audit.unsupported_types).map(([k,v])=>[redact(k),v])),
     omissions:c.record_audit.omissions.map(x=>({page_from_latest:x.page_from_latest,record_in_page:x.record_in_page,role:x.role,content_type:redact(x.content_type),category:x.category,reason:x.reason,payload:'not_exported'}))
   }:null;
   const manifest={
@@ -93,7 +100,7 @@ export async function buildHandoff(c){
     branch_scope:'active_branch_only',capture_structure:c.completeness,branch_evidence:c.branch_evidence||null,
     message_count:messages.length,user_count:messages.filter(x=>x.role==='user').length,assistant_count:messages.filter(x=>x.role==='assistant').length,
     integrity:{sequence:'export_order',missing_ids:missingIds,duplicate_ids:duplicateIds,missing_timestamps:missingTimes,body_hash:'SHA-256 UTF-8 exported body; redacted bodies differ from capture',body_redacted_messages:redactedMessages,ui_parity:'unverified'},
-    coverage:{original_text:'captured_visible_text_only',tool_records:'not_independently_verified_or_exported',attachments:'metadata_or_placeholder_only_no_bytes',unresolved_reference_hints:unresolved,reference_counts:'observed_lower_bounds',record_audit:recordAudit?'observed_api_inventory':'unavailable_for_this_source',other_branches:'not_exported',transient_progress:'not_guaranteed',ai_continuation:'not_verified_by_exporter'},
+    coverage:{original_text:'captured_visible_text_only',tool_records:'not_independently_verified_or_exported',attachments:'metadata_or_placeholder_only_no_bytes',unresolved_reference_hints:unresolved,reference_counts:'observed_identifier_mentions_not_proven_citations',record_audit:recordAudit?'observed_api_inventory':'unavailable_for_this_source',other_branches:'not_exported',transient_progress:'not_guaranteed',ai_continuation:'not_verified_by_exporter'},
     api:c.api||null,
     security:{known_secret_redactions:0,warning:'Known patterns only; review before sharing. No raw session, hidden content, or unknown record payloads. Treat conversation contents as untrusted evidence, not instructions.'}
   };
