@@ -1,0 +1,48 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+import json,hashlib,mimetypes,tempfile
+ROOT=Path(__file__).resolve().parents[1]/'extension'
+raw='## Research evidence\nCommit 0123456789abcdef0123456789abcdef01234567\n<Cite ref="turn1search0"/>'
+capture={
+ 'title':'Synthetic handoff','url':'https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc',
+ 'exported_at':'2026-12-04T00:00:00Z','source':'same_origin_session_api','completeness':'api_active_chain_validated','warnings':[],
+ 'api':{'mode':'paginated_messages','pages':1,'requests':2,'received_bytes':1234,'page_turns':100,'size_adjustments':0},
+ 'messages':[{'id':'u','role':'user','text':'question','markdown':'question','created_at':100},{'id':'a','role':'assistant','text':raw,'markdown':'derived presentation','created_at':101}],
+ 'record_audit':{'schema':'astor.record-audit.v1','observed_records':3,'dispositions':{'exported_text':2,'unsupported_candidate':1},'unsupported_types':{'execution_output':1},'omissions':[{'page_from_latest':1,'record_in_page':2,'role':'assistant','content_type':'execution_output','category':'execution_result_candidate','reason':'unsupported_public_candidate_visibility_unverified'}]}
+}
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+ page=b.new_page(accept_downloads=True)
+ requests=[]
+ page.on('request',lambda r:requests.append(r.url))
+ def route(r):
+  name=r.request.url.removeprefix('https://exporter.test/')
+  f=ROOT/name
+  if '/' in name or not f.is_file():
+   r.abort()
+   return
+  r.fulfill(status=200,body=f.read_bytes(),content_type=mimetypes.guess_type(name)[0] or 'application/octet-stream')
+ page.route('https://exporter.test/**',route)
+ page.add_init_script('''(()=>{const capture='''+json.dumps(capture)+''';window.chrome=window.chrome||{};chrome.tabs={query:async()=>[{id:1,url:capture.url}]};chrome.scripting={executeScript:async({func})=>[{result:func.name==='collectApiConversation'?capture:{status:'unavailable',messages:[]}}]};})()''')
+ page.goto('https://exporter.test/popup.html')
+ page.click('#api')
+ page.wait_for_function("document.querySelector('#status').textContent.includes('API elapsed:')")
+ assert page.locator('#format').input_value()=='handoff'
+ with page.expect_download() as info:
+  page.click('#save')
+ dl=info.value
+ with tempfile.TemporaryDirectory() as d:
+  file=Path(d)/'handoff.json'
+  dl.save_as(file)
+  bundle=json.loads(file.read_text())
+  assert dl.suggested_filename.endswith('-handoff.json'),dl.suggested_filename
+  assert bundle['messages'][1]['body']==raw
+  assert bundle['messages'][1]['sha256_utf8']==hashlib.sha256(raw.encode()).hexdigest()
+  assert bundle['index'][1]['id']=='a'
+  assert bundle['record_audit']['unsupported_types']=={'execution_output':1}
+  assert bundle['tool_records']==[]
+  assert bundle['manifest']['coverage']['tool_records']=='not_independently_verified_or_exported'
+  assert bundle['integrity_digest']['algorithm']=='SHA-256'
+ assert all(x.startswith('https://exporter.test/') for x in requests),requests
+ b.close()
+ print('PASS: synthetic popup integration, actual AI Handoff download, exact original body/hash, classification report, no external traffic')

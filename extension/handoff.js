@@ -122,6 +122,11 @@ export async function verifyHandoff(bundle){
       const m=payload.messages[i],ix=payload.index[i];
       if(typeof m.body!=='string'||m.sequence!==i+1||ix.sequence!==m.sequence||ix.message_pointer!=='/messages/'+i||ix.role!==m.role||ix.id!==m.id||ix.created_at_unix_seconds!==m.created_at_unix_seconds||await hash(m.body)!==m.sha256_utf8)return false;
     }
+    const audit=payload.record_audit;
+    if(audit){
+      const count=o=>Object.values(o).reduce((sum,n)=>Number.isSafeInteger(n)&&n>=0?sum+n:NaN,0);
+      if(!Number.isSafeInteger(audit.observed_records)||count(audit.dispositions)!==audit.observed_records||!Array.isArray(audit.omissions)||count(audit.unsupported_types)!==audit.omissions.length||(audit.dispositions.unsupported_candidate||0)!==audit.omissions.length)return false;
+    }
     return true;
   }catch{return false;}
 }

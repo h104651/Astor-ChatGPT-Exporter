@@ -30,3 +30,8 @@ assert.equal(sourceMismatch.index[0].id,'a');
 assert(await verifyHandoff(sourceMismatch));
 assert.equal(await verifyHandoff(null),false);
 console.log('PASS: captured source precedence, indexed ID/time/role, malformed manifest refusal');
+
+const observedAudit={schema:'astor.record-audit.v1',observed_records:4,dispositions:{exported_text:3,unsupported_candidate:1},unsupported_types:{execution_output:1},omissions:[{page_from_latest:1,record_in_page:2,role:'assistant',content_type:'execution_output',category:'execution_result_candidate',reason:'unsupported_public_candidate_visibility_unverified'}]};
+const audited=await buildHandoff({...c,record_audit:observedAudit});assert(await verifyHandoff(audited));
+const badAudit=await buildHandoff({...c,record_audit:{...observedAudit,observed_records:5}});assert.equal(await verifyHandoff(badAudit),false);
+console.log('PASS: record inventory reconciliation, inconsistent count refusal');
