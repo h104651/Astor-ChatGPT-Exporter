@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches:
+      - main
       - feat/v0.2.0-api-first-session
   workflow_dispatch:
 permissions:
