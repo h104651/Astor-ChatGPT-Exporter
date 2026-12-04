@@ -32,7 +32,7 @@ export async function collectApiConversation(expectedPath) {
     video_asset_pointer:'attachment_candidate',asset_pointer:'attachment_candidate',
     display:'ui_candidate',ui:'ui_candidate',chart:'ui_candidate',widget:'ui_candidate',
     system_error:'transport_candidate',status:'transport_candidate',
-    thoughts:'internal_candidate',reasoning:'internal_candidate',analysis:'internal_candidate'
+    thoughts:'internal_candidate',reasoning:'internal_candidate',reasoning_recap:'internal_candidate',analysis:'internal_candidate'
   };
   // Unknown identifier-shaped content type labels may be counted, never their
   // values. Unrecognized shapes are grouped; no arbitrary metadata traversal.

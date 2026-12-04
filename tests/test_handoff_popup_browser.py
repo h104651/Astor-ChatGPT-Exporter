@@ -43,6 +43,22 @@ with sync_playwright() as p:
   assert bundle['tool_records']==[]
   assert bundle['manifest']['coverage']['tool_records']=='not_independently_verified_or_exported'
   assert bundle['integrity_digest']['algorithm']=='SHA-256'
+  page.select_option('#format','handoff-jsonl')
+  with page.expect_download() as nd:
+   page.click('#save')
+  dl2=nd.value
+  target=Path(d)/'handoff.jsonl';dl2.save_as(target)
+  records=[json.loads(line) for line in target.read_text().splitlines()]
+  assert dl2.suggested_filename.endswith('-handoff.jsonl')
+  assert records[0]['kind']=='header' and records[-1]['kind']=='end'
+  assert [r['value']['body'] for r in records if r.get('kind')=='item' and r.get('name')=='messages']==['question',raw]
+  page.select_option('#format','delta');page.set_input_files('#baseline',str(file))
+  with page.expect_download() as dd:
+   page.click('#save')
+  dl3=dd.value;delta_file=Path(d)/'delta.json';dl3.save_as(delta_file)
+  delta=json.loads(delta_file.read_text())
+  assert dl3.suggested_filename.endswith('-delta.json')
+  assert delta['counts']['unchanged']==2 and all(r['kind']=='reuse_row' for r in delta['operations'])
  assert all(x.startswith('https://exporter.test/') for x in requests),requests
  b.close()
  print('PASS: synthetic popup integration, actual AI Handoff download, exact original body/hash, classification report, no external traffic')

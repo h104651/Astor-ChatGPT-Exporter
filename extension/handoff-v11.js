@@ -6,7 +6,7 @@ export const bytes=s=>enc.encode(s).byteLength;
 export const sha256=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s))),x=>x.toString(16).padStart(2,'0')).join('');
 const own=(o,k)=>Object.hasOwn(o,k);
 const digest=async payload=>({...payload,digest:{algorithm:'SHA-256',sha256:await sha256(JSON.stringify(payload))}});
-const verifyDigest=async value=>{try{const {digest:d,...p}=value;return d?.algorithm==='SHA-256'&&d.sha256===await sha256(JSON.stringify(p));}catch{return false;}};
+export const verifyDigest=async value=>{try{const {digest:d,...p}=value;return d?.algorithm==='SHA-256'&&d.sha256===await sha256(JSON.stringify(p));}catch{return false;}};
 async function checked(v){if(!await verifyHandoff(v))throw Error('INVALID_V1_INTEGRITY');return v;}
 const ptr=(m,i)=>({message_sequence:i+1,message_id:m.id,body_sha256:m.sha256_utf8,message_pointer:'/messages/'+i+'/body'});
 function safeUrl(s){try{const u=new URL(s);return /^https?:$/.test(u.protocol)&&!u.username&&!u.password&&!redactKnownSecrets(s).count;}catch{return false;}}
