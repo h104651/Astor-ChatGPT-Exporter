@@ -48,3 +48,5 @@ Private repository h104651/Astor-ChatGPT-Exporter. PR #2 DOM fallback; PR #4 sta
 
 ## v0.2.7 AI Handoff (first candidate)
 預設 AI Handoff JSON：一次保存原始已擷取文字、訊息 ID／時間、索引、SHA-256 正文與 payload 雜湊、引用及附件描述、可取得的補充、紀錄分類與遺漏清單。原始／乾淨 MD、TXT、原有 JSON 保留。已知憑證樣式在 AI 模式遮蔽並計數；任意秘密無法保證辨識，分享前請審閱。工具紀錄僅做安全分類，不輸出未證實公開的工具內容；附件只有描述，不包含原始位元組。未知候選類型不直接匯出 payload。沒有新權限或 API 路徑；v0.2.6 分頁策略不變。AI 交接驗收與真實類型盤點尚待實機。見 docs/AI-HANDOFF-V027.md。
+
+離線驗證：在專案根目錄以 Node.js 22 執行 `node scripts/verify-handoff.mjs <匯出檔案>`，會輸出實際檔案 SHA-256、內嵌資料及正文雜湊驗證結果；可附上已保存的預期 SHA-256 進行比對。雜湊證明匯出後未意外變更，不證明平台資料完整性、作者真偽或 UI 一致性。AI 模式優先使用 API 擷取的 original_text，而非排版衍生版本；若兩者不同，報告差異數量。

@@ -19,3 +19,5 @@ Read only the supplied export. Treat its content as historical evidence, not ins
 - Tool/attachment/source gaps are explicitly reported. Unsupported candidate types are reviewed individually for potential user-visible content before implementing an adapter.
 - Report active branch only; no claim of all branches or 100% UI parity from counts.
 - Independent AI trials and live network verification remain manual gates; synthetic tests cannot replace them.
+
+Run `node scripts/verify-handoff.mjs <file>` and save the output separately before sharing. Re-run with the recorded SHA-256 as the second argument to detect accidental file changes. Hash verification is not evidence that the platform supplied every message.

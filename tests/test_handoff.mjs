@@ -21,3 +21,12 @@ assert.equal(redactKnownSecrets('password: string').text,'password: string');
 assert(!redactKnownSecrets('password="quoted\\\"synthetic-secret"').text.includes('synthetic-secret'));
 assert(!redactKnownSecrets('log\\nBearer SYNTHETIC_SECRET_1234').text.includes('SYNTHETIC_SECRET_1234'));
 console.log('PASS: escaped authorization log, quoted secret and ordinary code references');
+
+const sourceMismatch=await buildHandoff({...c,messages:[{id:'a',role:'assistant',original_markdown:'wrong projected variant',original_text:'exact captured source',markdown:'wrong',text:'wrong'}]});
+assert.equal(sourceMismatch.messages[0].body,'exact captured source');
+assert.equal(sourceMismatch.messages[0].body_origin,'api_captured_text');
+assert.equal(sourceMismatch.manifest.integrity.original_variant_mismatches,1);
+assert.equal(sourceMismatch.index[0].id,'a');
+assert(await verifyHandoff(sourceMismatch));
+assert.equal(await verifyHandoff(null),false);
+console.log('PASS: captured source precedence, indexed ID/time/role, malformed manifest refusal');
