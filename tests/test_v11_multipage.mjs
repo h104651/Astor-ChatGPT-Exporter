@@ -4,7 +4,7 @@ import {buildHandoff} from '../extension/handoff.js';
 import {jsonlParts,restoreJsonl,buildDelta,applyDelta} from '../extension/handoff-v11.js';
 const id='12345678-1234-1234-1234-123456789abc',path='/c/'+id,origin='https://chatgpt.com';
 globalThis.location={origin,pathname:path};
-const large='資料😀'.repeat(400000);
+const large='資料😀'.repeat(450000);
 const row=(id,role,text)=>({id,author:{role},recipient:'all',content:{content_type:'text',parts:[text]}});
 const pages=[[row('a3','assistant','[x](https://example.com/a(b))[y](https://example.com/b)')],[row('a2','assistant',large+' second'),row('u3','user','last question')],[row('u1','user','first'),row('a1','assistant',large+' first'),row('u2','user','second question')]];
 let calls=0,active='a3';
