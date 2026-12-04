@@ -1,39 +1,70 @@
-# Astor ChatGPT Exporter v0.1.0
+# Astor ChatGPT Exporter
 
-Private-use, original implementation; not affiliated with OpenAI. This is a **local MVP**, not a fork or a production-certified release.
+**v0.2.10 · AI Handoff V1.1** — 個人使用的 Edge / Chromium 瀏覽器擴充功能。
 
-## 安裝 Microsoft Edge
+一鍵將目前 ChatGPT 對話匯出為 AI 交接檔，讓新的 AI Session 能接續長期研究、程式開發與決策歷程，減少上下文遺失及重工。非 OpenAI 官方產品。
 
-1. 解壓縮 ZIP，將 `extension` 資料夾保留在固定位置。
-2. 開啟 `edge://extensions/`，啟用開發人員模式。
-3. 按「載入解壓縮擴充功能」，選取包含 manifest.json 的 `extension` 資料夾。
-4. 打開已儲存的 ChatGPT 對話，等待回答完成，點工具列的 Astor ChatGPT Exporter，再按「擷取目前會話」。擷取中不要關閉 popup、切換頁面或操作捲動。
-5. 確認訊息數量及警告，選 MD/TXT/JSON，下載或複製。若複製受瀏覽器限制，改用下載。
+## 下載與安裝
 
-## 完整性與限制
+1. [下載 main 最新 ZIP](https://github.com/h104651/Astor-ChatGPT-Exporter/archive/refs/heads/main.zip)，解壓縮。
+2. 開啟 Microsoft Edge 的 `edge://extensions/`（Chrome 使用 `chrome://extensions/`）。
+3. 啟用開發人員模式，選擇「載入解壓縮」並指定解壓後的 `extension/` 資料夾（內含 `manifest.json`）。
+4. 將插件固定在工具列。更新時解壓至原插件位置並重新載入，或改載入新版資料夾。
 
-- DOM 模式只擷取本次可觀察的當前對話分支，嘗試捲動至頂端再逐步往下，最後恢復捲動位置。任何 DOM 匯出均標示 `unverified`，不能保證取得完整伺服器歷史。掃描上限 100 秒或 1200 步；可能遺漏非典型頁面、延遲載入、特殊卡片或非標準渲染內容。圖片只保留 alt 文字，附件不下載，未顯示的引用或工具資料不保證取得。
-- 可使用離線匯入官方資料匯出的 `conversations.json`（上限 250 MB），選取會話後依 current_node / parent 解析目前分支，偵測缺失或循環。`archive_active_chain_validated` 代表供給的檔案之分支結構已驗證，不保證檔案最新或全含所有畫面元素。只保留使用者與可見助理文字，其他分支、隱藏訊息、非文字內容不匯出。
-- 不使用未公開 API，不擷取 Token，不批次掃描帳號歷史，不擷取系統或隱藏推理。
+此為私有專案，下載須有 Repository 存取權限；不需安裝 Node.js 或 Python 即可使用插件。
 
-## 安全設計
+## 日常使用：一鍵 AI 交接
 
-- Manifest V3，僅 activeTab + scripting；無常駐腳本、背景程序、host permissions、外部更新 URL、Cookie/Storage API、第三方依賴、遙測、網路請求。
-- Popup CSP `connect-src 'none'`，僅本地腳本；isolated-world collector 無主動網路程式碼。正常 ChatGPT 頁面本身可能因捲動發出請求，不屬於擴充功能對第三方上傳。
-- 只在手動觸發後擷取指定 ChatGPT 網域。匯出資料暫存在 popup 記憶體，關閉或清除後不再由插件持有。下載與複製會將資料交給本機檔案系統與剪貼簿；同步資料夾、剪貼簿同步、其他插件仍可能造成外傳，請自行選擇安全儲存位置。
-- Markdown/JSON 只寫入本地文件，不渲染為 HTML。其他 Markdown 閱讀器可能解析原始連結或外部資源；注意後續工具的行為。
-- 任何程式皆無法保證零風險；此版本未進行獨立滲透測試或真實 Edge 登入驗收。
+1. 開啟要交接的已儲存 ChatGPT 對話，確認生成已完成。
+2. 點開插件，按 **一鍵 AI 交接匯出**。
+3. 保持插件視窗開啟直到啟動下載；將 `*-handoff.jsonl` 檔案上傳至新的 AI Session。
 
-## 測試
+不需要選擇其他格式、填寫工作主題或分別下載證據索引。JSONL 已包含原始正文、Evidence Index、Continuation、完整性雜湊及 Coverage。下載可能由瀏覽器要求確認。
 
-`node tests/test_formats.mjs` — Node 22（ES modules）。
+檔名使用會話名稱及本地擷取時間，精準至秒（例如 `研究紀錄_2026-12-04_16-00-00-handoff.jsonl`）。
 
-`python tests/test_security.py` — Python 3 標準函式庫靜態檢查。
+## 進階選項（平時不必使用）
 
-`python tests/test_browser.py` — Python Playwright + Chromium，Linux executable `/usr/bin/chromium`（其他 OS 請調整）。合成 DOM 置於 about:blank，測試時以詞法變數模擬 ChatGPT location；不是實際 ChatGPT 或完整擴充功能的端對端測試。測試掃描 1000 則虛擬化訊息、順序、去重、中文、程式碼、表格、連結、捲動還原和零觀察到的請求。
+| 格式或功能 | 用途 |
+| --- | --- |
+| AI Handoff v1 (.json) | 完整 JSON 快照，亦可作為增量基準 |
+| AI Handoff v1.1 (.jsonl) | 預設完整交接；可選填主題、匯入有來源的語意分析 |
+| 增量 Handoff | 同一會話前後完整 v1 快照的差異 |
+| Evidence Index (.json / .jsonl) | 單獨查找證據與原文位置 |
+| Continuation | 接續候選索引，非自動語意摘要 |
+| Raw / Readable Markdown、TXT、JSON | 相容與人工閱讀 |
+| DOM 備援 / 官方 conversations.json 匯入 | API 無法使用時手動選擇 |
 
-## 來源與交付
+## 資料與完整性
 
-候選 MIT 專案：danbenba/GPTExporter、Via-wan/chatgpt-trail-exporter、yesooner/chatgpt-conversation-export-extension。因本執行環境無法直接 clone，未完成上游 SHA 或程式碼審查；此交付為獨立程式碼，未複製上游，非 GitHub fork。GitHub 工具無建立 repo 功能；無遠端推送。未使用任何真實會話測試。
+- 保留已擷取的 Active Branch 使用者與助理正文、ID、順序、平台提供的時間戳記；不執行互動元件、不強制摘要。AI 格式會遮蔽已知敏感憑證樣式並記錄遮蔽狀態。
+- 逐則正文 SHA-256、主資料與 Sidecar 雜湊、訊息位置、正規化證據分組、附件描述及遺漏報告。歷史提及不是即時外部驗證。
+- 自適應 API 分頁無固定整段總容量、頁數或時間上限；仍受單次請求逾時、峰值記憶體與瀏覽器資源限制。擷取失敗不自動下載不完整結果。
+- 同一會話增量比對 ID、正文 SHA-256、順序及中繼資料；可重建並驗證完整 v1。其他分支不宣稱已匯出。
 
-建議下一步：建立私人 repo 後上傳此資料夾（不要加入真實匯出或憑證）；在 Edge 用非敏感對話驗收，將 DOM 匯出與官方 archive 逐則對照，確認長對話及各類格式，並以瀏覽器網路記錄驗證實際流量。
+## 安全性與已知限制
+
+Manifest V3，僅 `activeTab` 與 `scripting`。使用者觸發才向 chatgpt.com 發送同源唯讀請求；登入授權僅暫時使用，不保存或輸出登入憑證。不新增外部網路請求、遙測、背景程序或額外主機權限。資料在本機處理。分享前仍需檢查正文及附件中的敏感資訊。
+
+平台未提供或未確認公開的工具紀錄、附件實體及部分引用仍可能缺漏；隱藏推理與非公開指令不匯出。API 為未公開支援的介面，可能改變。雜湊證明資料一致性，不代表平台所有原始資料或 UI 已完全取得。DOM 備援不保證完整歷史；官方離線匯入有 250 MB 記憶體保護。尚未完成新版真實跨頁、同會話增量實機驗收、無記憶新 Session 盲測及實機網路審查。
+
+## 驗收與維護
+
+V1.1 功能開發已結案，v0.2.10 僅簡化操作介面；V1.2 暫不啟動。維持原始資料核心與相容格式，不再為功能數量擴充工程。
+
+- 使用者提供的獨立 V1.1 驗收：76/76 正文雜湊、74/74 前版完整訊息一致、521/521 證據指向、517/517 文字範圍、306/306 章節位置，103 筆網址無明顯格式錯誤，主資料與 Sidecar 雜湊通過。
+- v0.2.10 精確版本 [Push CI](https://github.com/h104651/Astor-ChatGPT-Exporter/actions/runs/47299678512) 與 [PR CI](https://github.com/h104651/Astor-ChatGPT-Exporter/actions/runs/47299687254)：25 個測試檔全部通過（19 Node.js、5 Chromium、1 靜態安全檢查）。
+- 詳細歷史見 [CHANGELOG](CHANGELOG.md)、[V1.1 結案紀錄](docs/AI-HANDOFF-V11-CLOSURE.md)、[V1.1 限定修正](docs/AI-HANDOFF-V11-FIX.md)、[驗收規範](docs/AI-HANDOFF-ACCEPTANCE.md)。
+
+### 開發者工具
+
+Node.js 22、Python Playwright 與 Chromium；完整測試流程見 [GitHub Actions](.github/workflows/regression.yml)。
+
+```bash
+node scripts/handoff-v11.mjs restore-jsonl handoff.jsonl restored.json
+node scripts/verify-handoff.mjs restored.json
+node scripts/handoff-v11.mjs pack restored.json handoff-package
+node scripts/handoff-v11.mjs verify-package handoff-package
+```
+
+離線封裝與增量 CLI 詳情見 [V1.1 工程文件](docs/AI-HANDOFF-V11.md)；不要將實際會話、憑證或私人附件提交至 Repository。
