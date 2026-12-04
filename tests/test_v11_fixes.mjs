@@ -33,3 +33,20 @@ const el=await evidenceJsonlParts(e);assert.deepEqual(await restoreEvidenceJsonl
 const next=await buildHandoff(capture([m('u','user','😀 '+md),m('regen','assistant','modified branch')]));
 assert.deepEqual(await applyDelta(v,await buildDelta(v,next)),next);assert(await verifyHandoff(v));
 console.log('PASS: balanced/adjacent Markdown and CJK URL spans, normalized groups, explicit topic/workstreams, source-bound semantic import, legacy primary intact, JSONL duplicate/index/tamper/rehash/truncation refusal and delta rebuild');
+
+assert.equal(scanUrls('[a](<https://example.com/a(b> "title")')[0].value,'https://example.com/a(b');
+assert.equal(scanUrls('[a](<https://example.com/a)b> "title")')[0].value,'https://example.com/a)b');
+assert.equal(scanUrls('[a](https://example.com/中文，檔案?x[]=1)')[0].value,'https://example.com/中文，檔案?x[]=1');
+assert.deepEqual(scanUrls('https://example.com/a,https://example.com/b').map(x=>x.value),['https://example.com/a','https://example.com/b']);
+assert.equal(scanUrls('**https://example.com/a**。')[0].value,'https://example.com/a');
+assert.equal(scanUrls('https://[::1]/a')[0].value,'https://[::1]/a');
+// Recreate legacy (pre-fix) sidecar shape, keeping original v1 framing.
+const legacy=structuredClone(e);
+delete legacy.groups;delete legacy.grouping;
+for(const x of legacy.entries){delete x.source_text;delete x.derivation;delete x.normalized_value;}
+delete legacy.digest;legacy.digest={algorithm:'SHA-256',sha256:await sha256(JSON.stringify(legacy))}; // digest field assigned after RHS
+const oldLines=lines.slice(),oldRecord=JSON.parse(oldLines[sideIx]);oldRecord.value=legacy;oldLines[sideIx]=JSON.stringify(oldRecord);
+assert.deepEqual((await restoreJsonl(oldLines)).handoff,v);
+const badSurrogate=structuredClone(semantic);badSurrogate.workstreams[0].claims[0].sources=[{message_id:'u',body_sha256:v.messages[0].sha256_utf8,start_utf16:1,end_utf16:2}];
+await assert.rejects(buildContinuation(v,e,{semantic:badSurrogate}),/INVALID_SOURCE/);
+console.log('PASS: angle destinations, CJK and bracket query, adjacent bare URLs, emphasis, IPv6, legacy sidecar compatibility, Unicode source boundaries');

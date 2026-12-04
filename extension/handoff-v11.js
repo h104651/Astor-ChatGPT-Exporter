@@ -89,7 +89,8 @@ function verifyPointer(v,p){
   return !!m&&p.message_id===m.id&&p.body_sha256===m.sha256_utf8&&p.message_pointer==='/messages/'+(p.message_sequence-1)+'/body';
 }
 function validSpan(m,start,end){
-  return Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end>start&&end<=m.body.length;
+  const boundary=i=>i===0||i===m.body.length||!(m.body.charCodeAt(i)>=0xdc00&&m.body.charCodeAt(i)<=0xdfff&&m.body.charCodeAt(i-1)>=0xd800&&m.body.charCodeAt(i-1)<=0xdbff);
+  return Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end>start&&end<=m.body.length&&boundary(start)&&boundary(end);
 }
 function validateEvidence(v,e){
   if(e?.schema!=='astor.evidence-index.v1.1'||!Array.isArray(e.entries))return false;

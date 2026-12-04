@@ -59,6 +59,28 @@ with sync_playwright() as p:
   delta=json.loads(delta_file.read_text())
   assert dl3.suggested_filename.endswith('-delta.json')
   assert delta['counts']['unchanged']==2 and all(r['kind']=='reuse_row' for r in delta['operations'])
+  page.select_option('#format','continuation')
+  page.fill('#topic','Main research')
+  semantic={'source_digest':bundle['integrity_digest']['sha256'],'primary_workstream_id':'main','workstreams':[{'id':'main','title':'Main research','claims':[{'field':'current_status','text':'Synthetic historical assertion','sources':[{'message_id':'a','body_sha256':bundle['messages'][1]['sha256_utf8'],'start_utf16':0,'end_utf16':10}]}]},{'id':'other','title':'Side discussion','claims':[]}]}
+  semantic_file=Path(d)/'semantic.json';semantic_file.write_text(json.dumps(semantic))
+  page.set_input_files('#semantic',str(semantic_file))
+  with page.expect_download() as cd:
+   page.click('#save')
+  dl4=cd.value;cont_file=Path(d)/'continuation.json';dl4.save_as(cont_file)
+  continuation=json.loads(cont_file.read_text())
+  assert continuation['research_topic']['value']=='Main research'
+  assert continuation['current_status'] is None
+  assert continuation['semantic_handoff']['primary_workstream_id']=='main'
+  assert continuation['semantic_handoff']['workstreams'][0]['claims'][0]['live_verification']=='NOT_PERFORMED'
+  page.select_option('#format','evidence-jsonl')
+  with page.expect_download() as ed:
+   page.click('#save')
+  dl5=ed.value;evidence_file=Path(d)/'evidence.jsonl';dl5.save_as(evidence_file)
+  evidence=[json.loads(line) for line in evidence_file.read_text().splitlines()]
+  assert dl5.suggested_filename.endswith('-evidence_index.jsonl')
+  assert evidence[0]['schema']=='astor.evidence-jsonl.v1.1'
+  assert any(r['kind']=='entries' and r['value']['type']=='commit' for r in evidence)
+  assert any(r['kind']=='groups' for r in evidence)
  assert all(x.startswith('https://exporter.test/') for x in requests),requests
  b.close()
  print('PASS: synthetic popup integration, actual AI Handoff download, exact original body/hash, classification report, no external traffic')

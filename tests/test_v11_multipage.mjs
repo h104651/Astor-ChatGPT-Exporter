@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {collectApiConversation} from '../extension/session-api.js';
+import {buildHandoff} from '../extension/handoff.js';
+import {jsonlParts,restoreJsonl,buildDelta,applyDelta} from '../extension/handoff-v11.js';
+const id='12345678-1234-1234-1234-123456789abc',path='/c/'+id,origin='https://chatgpt.com';
+globalThis.location={origin,pathname:path};
+const large='資料😀'.repeat(400000);
+const row=(id,role,text)=>({id,author:{role},recipient:'all',content:{content_type:'text',parts:[text]}});
+const pages=[[row('a3','assistant','[x](https://example.com/a(b))[y](https://example.com/b)')],[row('a2','assistant',large+' second'),row('u3','user','last question')],[row('u1','user','first'),row('a1','assistant',large+' first'),row('u2','user','second question')]];
+let calls=0,active='a3';
+globalThis.fetch=async u=>{
+  calls++;
+  const idx=Number(new URL(u).searchParams.get('before')??0);
+  const data=u.endsWith('/api/auth/session')?{accessToken:'SYNTHETIC_AUTH_ONLY'}:{conversation_id:id,title:'synthetic',current_node:active,messages:pages[idx],page_info:{has_previous_page:idx<2,has_next_page:idx>0,start_cursor:String(idx+1)}};
+  const r=new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});Object.defineProperty(r,'url',{value:u});return r;
+};
+const cap=await collectApiConversation(path);assert(!cap.failure,JSON.stringify(cap.failure));assert.equal(cap.api.pages,3);assert.equal(calls,4);assert(cap.api.received_bytes>8*1024*1024);
+const v=await buildHandoff(cap);
+const restored=await restoreJsonl((await jsonlParts(v)).join(''));assert.deepEqual(restored.handoff,v);
+assert.deepEqual(v.messages.map(x=>x.id),['u1','a1','u2','a2','u3','a3']);
+assert.equal(v.messages[1].body,large+' first');
+assert.equal(v.messages[3].body,large+' second');
+pages[0]=[row('a3regenerated','assistant','new answer')];active='a3regenerated';calls=0;
+const cap2=await collectApiConversation(path);assert(!cap2.failure);assert.equal(calls,4);
+const next=await buildHandoff(cap2),delta=await buildDelta(v,next);assert.deepEqual(delta.removed_from_active_branch,['a3']);assert.deepEqual(await applyDelta(v,delta),next);
+console.log('PASS: synthetic three-page capture through primary hash, URL sidecar, JSONL and regenerated-branch delta, >8 MiB retained response data');
