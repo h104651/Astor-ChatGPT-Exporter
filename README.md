@@ -1,3 +1,7 @@
+## 日常使用（v0.2.10 / AI Handoff v1.1）
+
+開啟要交接的 ChatGPT 對話，點插件的「一鍵 AI 交接匯出」，保留視窗直到啟動下載；把 JSONL 檔交給新 AI Session。無須選格式或填工作主題。進階選項保留既有格式、工作主題、備援、增量及診斷。資料核心和 Coverage 不變。瀏覽器可能要求下載確認。若擷取失敗，不下載部分資料。
+
 # Astor ChatGPT Exporter v0.2.9 — AI Handoff v1.1 targeted fixes
 
 Independent private-use Edge/Chromium extension. Not affiliated with OpenAI. Current branch is experimental, not a production release.

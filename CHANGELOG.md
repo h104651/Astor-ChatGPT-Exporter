@@ -69,3 +69,7 @@ Preserve v1 and adaptive transport; add visible branch anchor coverage, evidence
 ## 0.2.9 — limited v1.1 corrections
 
 Balanced URL scanning and exact source spans, normalized occurrence groups, optional standalone evidence JSONL, user-selected topic and externally supplied citation-bound semantic workstreams, sidecar pointer verification. Preserve original v1 and transport. No automatic semantic analysis, source verification, or private tool/attachment retrieval.
+
+## 0.2.10 — simplify V1.1 daily workflow
+
+One-click API capture and default JSONL download; existing manual capture and all output formats remain under collapsed advanced options. Diagnostics remain accessible after download. No changes to primary data, evidence/continuation schema, delta, capture, network permissions or coverage. User-reported v0.2.9 functional acceptance (76 messages, 521 evidence pointers, 258 groups, 103 URL occurrences, zero obvious malformed URLs); record remaining live cross-page, same-conversation delta and isolated-session blind gates without claiming they passed. Freeze feature scope; V1.2 optional later.
