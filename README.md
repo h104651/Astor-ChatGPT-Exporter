@@ -1,4 +1,4 @@
-# Astor ChatGPT Exporter v0.2.5 — filename candidate
+# Astor ChatGPT Exporter v0.2.7 — AI handoff candidate
 
 Independent private-use Edge/Chromium extension. Not affiliated with OpenAI. Current branch is experimental, not a production release.
 
@@ -10,7 +10,7 @@ Independent private-use Edge/Chromium extension. Not affiliated with OpenAI. Cur
 5. 如果 API 停止，手動選 DOM 備援或官方 JSON 離線匯入。只回報錯誤代碼、頁數、訊息數、耗時；不要分享 Session、Token、Headers 或會話正文。
 
 ## 三個引擎
-- API First：依使用者批准的變更，短暫使用目前瀏覽器登入授權，只讀取目前已儲存 UUID 會話。新版複數會話端點、100 turns/page，從較新頁向較舊頁取得並還原順序。只有第一頁 404/405 時使用舊單數端點。遇 401/403/429、轉址、未知格式、重複 ID、游標循環、身分不一致或其他錯誤即停止。最多 100 頁、64 MiB 累計、60 秒。結構驗證不等於實際 UI 完整性，端點未公開支援，可能變更。
+- API First：依使用者批准的變更，短暫使用目前瀏覽器登入授權，只讀取目前已儲存 UUID 會話。新版複數會話端點、100 turns/page，從較新頁向較舊頁取得並還原順序。只有第一頁 404/405 時使用舊單數端點。遇 401/403/429、轉址、未知格式、重複 ID、游標循環、身分不一致或其他錯誤即停止。無固定總頁數、總容量或總時間上限；單次請求與峰值記憶體保護見 v0.2.6。結構驗證不等於實際 UI 完整性，端點未公開支援，可能變更。
 - DOM：支援舊版及已觀察到的新版 App Shell 角色標記；只擷取本次觀察到的當前分支，嘗試自動捲動並恢復位置，結果始終標為 unverified。真實新版 DOM 回歸尚未完成。
 - 官方資料：離線匯入 conversations.json（250 MB 上限），按 current_node/parent 解析選定分支。只驗證供給檔案的結構，不保證更新至現在。
 
@@ -45,3 +45,6 @@ Private repository h104651/Astor-ChatGPT-Exporter. PR #2 DOM fallback; PR #4 sta
 
 ## v0.2.6 長會話容量修正（取代舊版總容量、總頁數與總時間限制）
 官方未公開單一會話歷史的固定 bytes 上限。本版不設 64 MiB 累計容量、100 頁、100000 訊息或 60 秒整段總時間上限；逐頁解析、只保存篩選後的可見文字。每次請求 120 秒逾時，普通頁 32 MiB，超限只縮小同一游標的回合數（100→50→25→12→6→3→1），單回合或無分頁舊端點最多 256 MiB，仍受瀏覽器記憶體、字串、擴充功能訊息傳輸及磁碟限制。超限、循環游標、身分不符、401/403/429 均不輸出不完整檔案；不重試授權或限流。報告顯示實際收到的 bytes、頁數、調整次數。此版本不是無限記憶體或串流落盤實作；真實大會話仍須驗收。
+
+## v0.2.7 AI Handoff (first candidate)
+預設 AI Handoff JSON：一次保存原始已擷取文字、訊息 ID／時間、索引、SHA-256 正文與 payload 雜湊、引用及附件描述、可取得的補充、紀錄分類與遺漏清單。原始／乾淨 MD、TXT、原有 JSON 保留。已知憑證樣式在 AI 模式遮蔽並計數；任意秘密無法保證辨識，分享前請審閱。工具紀錄僅做安全分類，不輸出未證實公開的工具內容；附件只有描述，不包含原始位元組。未知候選類型不直接匯出 payload。沒有新權限或 API 路徑；v0.2.6 分頁策略不變。AI 交接驗收與真實類型盤點尚待實機。見 docs/AI-HANDOFF-V027.md。

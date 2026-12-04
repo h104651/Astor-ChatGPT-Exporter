@@ -40,8 +40,8 @@ function safeFilenameTitle(title){
   return name;
 }
 export function filename(c,format){
-  if(!['md','md-raw','txt','json'].includes(format))throw Error('Unsupported format');
-  return safeFilenameTitle(c.title)+'_'+localExportTime(c.exported_at).stamp+(format==='md-raw'?'-raw.md':'.'+format);
+  if(!['md','md-raw','txt','json','handoff'].includes(format))throw Error('Unsupported format');
+  return safeFilenameTitle(c.title)+'_'+localExportTime(c.exported_at).stamp+(format==='md-raw'?'-raw.md':format==='handoff'?'-handoff.json':'.'+format);
 }
 // Optional offline import of official ChatGPT conversations.json, never raw credential data.
 export function fromArchive(item){
@@ -49,7 +49,7 @@ export function fromArchive(item){
   const path=[],seen=new Set();let id=item.current_node;const warnings=new Set();
   while(id!=null){if(seen.has(id))throw Error('Conversation mapping contains a cycle');seen.add(id);if(!Object.hasOwn(item.mapping,id))throw Error('Conversation mapping is missing a parent');const n=item.mapping[id];if(!n||!Object.hasOwn(n,'parent'))throw Error('Invalid conversation node');path.push(n);id=n.parent;}
   const messages=[];
-  for(const n of path.reverse()){const m=n.message;if(!m||!['user','assistant'].includes(m.author?.role)||m.metadata?.is_visually_hidden_from_conversation||m.metadata?.is_user_system_message||m.metadata?.is_hidden||m.metadata?.is_internal||m.metadata?.is_reasoning||m.channel!=null&&m.channel!=='final')continue;if(m.recipient&&m.recipient!=='all')continue;if(m.content?.content_type&&!['text','multimodal_text'].includes(m.content.content_type)){warnings.add('Unsupported content type omitted.');continue;}const parts=m.content?.parts;let content='';if(Array.isArray(parts)){content=parts.map(p=>{if(typeof p==='string')return p;warnings.add('Non-text content omitted.');return '[Non-text content omitted]';}).join('\n');}else if(typeof m.content?.text==='string'&&m.content.content_type==='text')content=m.content.text;else{warnings.add('Unsupported content type omitted.');continue;}messages.push({id:m.id||n.id||null,role:m.author.role,markdown:content,text:content});}
+  for(const n of path.reverse()){const m=n.message;if(!m||!['user','assistant'].includes(m.author?.role)||m.metadata?.is_visually_hidden_from_conversation||m.metadata?.is_user_system_message||m.metadata?.is_hidden||m.metadata?.is_internal||m.metadata?.is_reasoning||m.channel!=null&&m.channel!=='final')continue;if(m.recipient&&m.recipient!=='all')continue;if(m.content?.content_type&&!['text','multimodal_text'].includes(m.content.content_type)){warnings.add('Unsupported content type omitted.');continue;}const parts=m.content?.parts;let content='';if(Array.isArray(parts)){content=parts.map(p=>{if(typeof p==='string')return p;warnings.add('Non-text content omitted.');return '[Non-text content omitted]';}).join('\n');}else if(typeof m.content?.text==='string'&&m.content.content_type==='text')content=m.content.text;else{warnings.add('Unsupported content type omitted.');continue;}messages.push({id:m.id||n.id||null,role:m.author.role,markdown:content,text:content,...(typeof m.create_time==='number'&&Number.isFinite(m.create_time)?{created_at:m.create_time}:{})});}
   warnings.add('Validated active parent chain of the supplied archive only; does not establish that the archive is current or that all UI content is included.');
   return {schema:'astor.conversation.v1',title:String(item.title||'ChatGPT'),url:'',exported_at:new Date().toISOString(),source:'official_archive',completeness:'archive_active_chain_validated',warnings:[...warnings],messages};
 }

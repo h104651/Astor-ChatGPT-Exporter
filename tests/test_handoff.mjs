@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {buildHandoff,verifyHandoff,redactKnownSecrets} from '../extension/handoff.js';
+import {prepareExport} from '../extension/clean.js';
+import {filename} from '../extension/formats.js';
+const raw='## Results\nData [1,2,3]\nCommit abc123\n<Cite ref="turn1search0"/>\n<Cite ref="turn2search1"/>';
+const c=prepareExport({title:'Synthetic',url:'https://chatgpt.com/c/synthetic',exported_at:'2026-12-03T00:00:00Z',source:'same_origin_session_api',completeness:'api_active_chain_validated',warnings:[],messages:[
+{id:'u',role:'user',created_at:123,text:'Question',markdown:'Question',parts_layout:[{index:0,kind:'text',utf16_length:8},{index:1,kind:'non_text',content_type:'image_asset_pointer'}],attachment_descriptors:[{name:'data.csv',size_bytes:10}]},
+{id:'a',role:'assistant',created_at:124,text:raw,markdown:'cleaned',sources:[{id:'turn1search0',url:'https://example.com/source'}]},
+{id:'b',role:'assistant',text:'password="synthetic-pass"\\nBearer SYNTHETIC_SECRET_1234',markdown:'cleaned'}
+]});
+const h=await buildHandoff(c);
+assert.equal(h.messages[1].body,raw);assert.equal(h.messages[1].body_status,'unchanged_captured_text');assert.equal(h.messages[1].created_at_unix_seconds,124);assert.equal(h.messages[1].id,'a');assert.equal(h.index[1].message_pointer,'/messages/1');assert.deepEqual(h.index[1].headings,[{line:1,title:'Results'}]);
+assert.equal(h.references.find(x=>x.ref_id==='turn1search0').status,'explicit_mapping');assert.equal(h.references.find(x=>x.ref_id==='turn2search1').status,'unresolved');assert.equal(h.attachments.length,2);assert.equal(h.attachments[0].name,'data.csv');assert.equal(h.tool_records.length,0);assert.equal(h.manifest.coverage.tool_records,'not_independently_verified_or_exported');assert.equal(h.manifest.integrity.missing_timestamps,1);assert.equal(h.manifest.integrity.body_redacted_messages,1);assert(!JSON.stringify(h).includes('synthetic-pass'));assert(!JSON.stringify(h).includes('SYNTHETIC_SECRET_1234'));
+assert(await verifyHandoff(JSON.parse(JSON.stringify(h))));const changed=structuredClone(h);changed.messages[1].body+='tampered';assert.equal(await verifyHandoff(changed),false);
+assert(filename(c,'handoff').endsWith('-handoff.json'));assert.equal(redactKnownSecrets('Commit 0123456789abcdef0123456789abcdef01234567').count,0);
+const huge='資料😀'.repeat(700000);const long=await buildHandoff({...c,messages:[{role:'user',id:'large',text:huge,markdown:huge}]});assert.equal(long.messages[0].body,huge);assert(await verifyHandoff(long));
+console.log('PASS: original body, index, IDs/times, references/attachments, secret masking, SHA-256 tamper detection, large message without truncation');

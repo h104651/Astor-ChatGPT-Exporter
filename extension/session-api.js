@@ -15,6 +15,46 @@ export async function collectApiConversation(expectedPath) {
   const stop=code=>{throw {exportCode:code};};
   const warnings=new Set();
   const captureStats={non_text_parts:0,unsupported_records:0,empty_text_records:0};
+  // Inventory describes observations, NOT visibility of excluded records.
+  // Never read excluded roles' content or export their IDs, fields or payloads.
+  const audit={schema:'astor.record-audit.v1',observed_records:0,dispositions:{},unsupported_types:{},omissions:[]};
+  let recordLocation={page_from_latest:0,record_in_page:0};
+  const bump=(obj,k)=>obj[k]=(Object.hasOwn(obj,k)?obj[k]:0)+1;
+  const outcome=k=>bump(audit.dispositions,k);
+  const knownTypes={
+    text:'text',multimodal_text:'text',code:'code_candidate',execution_output:'execution_result_candidate',
+    tool_call:'tool_call_candidate',tool_result:'tool_result_candidate',function_call:'tool_call_candidate',
+    function_result:'tool_result_candidate',computer_output:'execution_result_candidate',
+    tether_browsing_display:'search_or_display_candidate',tether_quote:'reference_candidate',
+    browsing_result:'search_candidate',search_result:'search_candidate',webpage:'reference_candidate',
+    file:'attachment_candidate',file_reference:'attachment_candidate',image:'attachment_candidate',
+    image_asset_pointer:'attachment_candidate',audio_asset_pointer:'attachment_candidate',
+    video_asset_pointer:'attachment_candidate',asset_pointer:'attachment_candidate',
+    display:'ui_candidate',ui:'ui_candidate',chart:'ui_candidate',widget:'ui_candidate',
+    system_error:'transport_candidate',status:'transport_candidate',
+    thoughts:'internal_candidate',reasoning:'internal_candidate',analysis:'internal_candidate'
+  };
+  // Unknown identifier-shaped content type labels may be counted, never their
+  // values. Unrecognized shapes are grouped; no arbitrary metadata traversal.
+  const typeLabel=x=>typeof x==='string'&&/^[a-z][a-z0-9_]{0,47}$/.test(x)&&!/(?:token|secret|password|credential|authorization)/i.test(x)?x:'unknown_type';
+  const classify=x=>Object.hasOwn(knownTypes,x)?knownTypes[x]:'unknown';
+  function noteUnsupported(role,type){
+    const label=typeLabel(type),category=classify(label);
+    bump(audit.unsupported_types,label);
+    audit.omissions.push({...recordLocation,role,content_type:label,category,reason:'unsupported_public_candidate_visibility_unverified',payload:'not_exported'});
+  }
+  function describeParts(parts){
+    return parts.map((p,index)=>typeof p==='string'?{index,kind:'text',utf16_length:p.length}:{index,kind:'non_text',content_type:typeLabel(obj(p)?p.content_type:undefined),status:'not_retrieved'});
+  }
+  function attachmentDescriptors(meta){
+    if(!Array.isArray(meta?.attachments))return [];
+    return meta.attachments.filter(obj).map(x=>({
+      ...(typeof x.name==='string'?{name:x.name}:{}),
+      ...(typeof x.mime_type==='string'&&/^[\w.+-]+\/[\w.+-]+$/.test(x.mime_type)?{mime_type:x.mime_type}:{}),
+      ...(Number.isSafeInteger(x.size)&&x.size>=0?{size_bytes:x.size}:{}),
+      status:'metadata_only_not_retrieved'
+    }));
+  }
   try {
     async function read(route,authenticated,maxBytes){
       if(!stable())stop('API_NAVIGATION_CHANGED');
@@ -63,24 +103,28 @@ export async function collectApiConversation(expectedPath) {
       if(!ids.length||ids.some(x=>typeof x!=='string'||x.toLowerCase()!==id.toLowerCase()))stop('API_CONVERSATION_MISMATCH');
     }
     function visible(m,messageId){
+      audit.observed_records++;
       if(!obj(m)||!obj(m.author))stop('API_SCHEMA_UNSUPPORTED');
       const role=m.author.role;
-      if(['system','developer','tool','function'].includes(role))return null;
+      if(['system','developer'].includes(role)){outcome('excluded_system_or_developer');return null;}
+      if(['tool','function'].includes(role)){outcome('excluded_tool_or_function_role');return null;}
       if(!['user','assistant'].includes(role))stop('API_SCHEMA_UNSUPPORTED');
       const meta=m.metadata;
       if(meta!=null&&!obj(meta))stop('API_SCHEMA_UNSUPPORTED');
-      if(meta?.is_visually_hidden_from_conversation||meta?.is_user_system_message||meta?.is_hidden||meta?.is_internal||meta?.is_reasoning)return null;
-      if(m.channel!=null&&m.channel!=='final'||m.recipient!=null&&m.recipient!=='all')return null;
-      if(role==='assistant'&&(m.recipient!=='all'||(m.author.name&&m.author.name!=='assistant'))){warnings.add('Assistant records without public recipient omitted.');return null;}
+      if(meta?.is_visually_hidden_from_conversation||meta?.is_user_system_message||meta?.is_hidden||meta?.is_internal||meta?.is_reasoning){outcome('excluded_hidden');return null;}
+      if(m.channel!=null&&m.channel!=='final'){outcome('excluded_nonfinal_channel');return null;}
+      if(m.recipient!=null&&m.recipient!=='all'){outcome('excluded_nonpublic_recipient');return null;}
+      if(role==='assistant'&&(m.recipient!=='all'||(m.author.name&&m.author.name!=='assistant'))){outcome('excluded_unverified_assistant');warnings.add('Assistant records without public recipient omitted.');return null;}
       const content=m.content;
       if(!obj(content)||typeof content.content_type!=='string')stop('API_SCHEMA_UNSUPPORTED');
-      if(!['text','multimodal_text'].includes(content.content_type)){captureStats.unsupported_records++;warnings.add('Unsupported non-text content omitted.');return null;}
+      if(!['text','multimodal_text'].includes(content.content_type)){captureStats.unsupported_records++;outcome('unsupported_candidate');noteUnsupported(role,content.content_type);warnings.add('Unsupported non-text content omitted.');return null;}
       if(!Array.isArray(content.parts))stop('API_SCHEMA_UNSUPPORTED');
       const value=content.parts.map(p=>{
         if(typeof p==='string')return p;
         captureStats.non_text_parts++;warnings.add('Non-text parts omitted; attachments not retrieved.');return '[Non-text part omitted]';
       }).join('\n');
-      if(!value.trim()){captureStats.empty_text_records++;return null;}
+      if(!value.trim()){captureStats.empty_text_records++;outcome('empty_text');return null;}
+      outcome('exported_text');
       // Only substitute citation markers, never arbitrary text or raw metadata.
       let markdown=value;
       // Only public webpage references attached to this visible assistant text.
@@ -111,7 +155,7 @@ export async function collectApiConversation(expectedPath) {
         }
       }
       if(/[\uE000-\uF8FF]/.test(markdown))warnings.add('Some rich rendering markers are unresolved.');
-      return {id:messageId,role,markdown,text:value,...(sources.length?{sources}:{}),...(typeof m.create_time==='number'&&Number.isFinite(m.create_time)?{created_at:m.create_time}:{})};
+      return {id:messageId,role,markdown,text:value,parts_layout:describeParts(content.parts),attachment_descriptors:attachmentDescriptors(meta),record_location:{...recordLocation},...(sources.length?{sources}:{}),...(typeof m.create_time==='number'&&Number.isFinite(m.create_time)?{created_at:m.create_time}:{})};
     }
     let session;
     try{session=await read('/api/auth/session',false,MiB);}catch(e){if(e?.exportCode==='API_PAGE_BYTES_LIMIT')stop('API_SESSION_BYTES_LIMIT');throw e;}
@@ -155,7 +199,7 @@ export async function collectApiConversation(expectedPath) {
         if(n.message!==null)chain.push([n.message,cursor]);
         cursor=n.parent;
       }
-      messages=chain.reverse().map(([m,k])=>visible(m,k)).filter(Boolean);
+      messages=chain.reverse().map(([m,k],i)=>{recordLocation={page_from_latest:1,record_in_page:i+1};return visible(m,k);}).filter(Boolean);
       title=d.title;pages=1;mode='legacy_mapping';
     }else{
       const seenIds=new Set(),seenCursors=new Set(),batches=[];
@@ -171,7 +215,8 @@ export async function collectApiConversation(expectedPath) {
         }else if(previousCurrent!=null&&d.current_node!=null&&d.current_node!==previousCurrent)stop('API_CONVERSATION_CHANGED');
         if(!d.messages.length)stop('API_EMPTY_PAGE');
         const batch=[];
-        for(const m of d.messages){
+        for(let recordIndex=0;recordIndex<d.messages.length;recordIndex++){
+          const m=d.messages[recordIndex];recordLocation={page_from_latest:pages,record_in_page:recordIndex+1};
           if(!obj(m)||!key(m.id)||seenIds.has(m.id))stop('API_DUPLICATE_OR_INVALID_MESSAGE');
           seenIds.add(m.id);
           const v=visible(m,m.id);if(v)batch.push(v);
@@ -189,9 +234,9 @@ export async function collectApiConversation(expectedPath) {
     if(!stable())stop('API_NAVIGATION_CHANGED');
     // Fail closed if a server record echoes the credential into exportable fields.
     const safeTitle=typeof title==='string'&&title.trim()?title:'ChatGPT';
-    if(safeTitle.includes(token)||messages.some(m=>m.id.includes(token)||m.markdown.includes(token)||m.text.includes(token)||JSON.stringify(m.sources||[]).includes(token)))stop('API_SENSITIVE_OUTPUT');
+    if(safeTitle.includes(token)||JSON.stringify(audit).includes(token)||messages.some(m=>m.id.includes(token)||m.markdown.includes(token)||m.text.includes(token)||JSON.stringify([m.sources||[],m.parts_layout,m.attachment_descriptors]).includes(token)))stop('API_SENSITIVE_OUTPUT');
     warnings.add('Active branch only; structured response validated, actual UI parity and special content not guaranteed.');
-    return {schema:'astor.conversation.v1',title:safeTitle,url:origin+path,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',api:{mode,pages,requests,received_bytes:totalBytes,largest_page_bytes:largestPageBytes,page_turns:pageTurns,size_adjustments:sizeAdjustments},capture_stats:captureStats,warnings:[...warnings],messages};
+    return {schema:'astor.conversation.v1',title:safeTitle,url:origin+path,exported_at:new Date().toISOString(),source:'same_origin_session_api',completeness:'api_active_chain_validated',api:{mode,pages,requests,received_bytes:totalBytes,largest_page_bytes:largestPageBytes,page_turns:pageTurns,size_adjustments:sizeAdjustments},capture_stats:captureStats,record_audit:audit,branch_evidence:{scope:'active_branch_only',method:mode,terminal_boundary_observed:true,ui_parity:'unverified'},warnings:[...warnings],messages};
   }catch(e){return failure(e?.exportCode||(controller.signal.aborted?'API_TIMEOUT':stage==='session'?'API_SESSION_FAILED':'API_REQUEST_FAILED'));}
   finally{token='';controller.abort();clearTimeout(timer);}
 }

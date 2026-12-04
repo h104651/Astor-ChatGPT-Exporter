@@ -55,3 +55,7 @@
 ## 0.2.6 — large conversation capacity
 
 Remove fixed aggregate response bytes, page count, record count and total capture time caps. Bound individual request duration and peak response size; shrink only a locally oversized paginated request at the same cursor, with a larger single-turn/legacy ceiling. Distinct failure diagnostics and large-payload synthetic regressions. No auth or rate-limit retry, no permission changes. Browser resource limits remain.
+
+## 0.2.7 — AI handoff candidate
+
+Add safe record inventory and unsupported candidate ledger, original-body handoff with index, visible message identifiers/timestamps, attachment descriptors, references, known-secret masking and SHA-256 verification. No raw unknown payloads or unverified tool content. Existing formats and long-chat transport preserved. Live semantic acceptance pending.
