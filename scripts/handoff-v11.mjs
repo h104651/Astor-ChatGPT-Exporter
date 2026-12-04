@@ -1,6 +1,6 @@
 // Offline CLI. No networking, credentials, or mutation of original exports.
 import {readFile,writeFile} from 'node:fs/promises';
-import {buildDelta,applyDelta,restoreJsonl,jsonlParts,buildEvidenceIndex,buildContinuation,handoffStats} from '../extension/handoff-v11.js';
+import {buildDelta,applyDelta,restoreJsonl,jsonlParts,buildEvidenceIndex,buildContinuation,handoffStats,evidenceJsonlParts,restoreEvidenceJsonl} from '../extension/handoff-v11.js';
 import {verifyHandoff} from '../extension/handoff.js';
 import {packHandoff,unpackHandoff} from './handoff-package.mjs';
 const [cmd,...args]=process.argv.slice(2);
@@ -26,10 +26,14 @@ try{
     await writeFile(args[1],await jsonlParts(await v1(args[0])),{flag:'wx'});console.log('JSONL_SAVED');
   }else if(cmd==='evidence'&&args.length===2){
     await write(args[1],await buildEvidenceIndex(await v1(args[0])));console.log('EVIDENCE_SAVED');
-  }else if(cmd==='continuation'&&args.length===2){
-    await write(args[1],await buildContinuation(await v1(args[0])));console.log('CONTINUATION_SAVED');
+  }else if(cmd==='evidence-jsonl'&&args.length===2){
+    await writeFile(args[1],await evidenceJsonlParts(await buildEvidenceIndex(await v1(args[0]))),{flag:'wx'});console.log('EVIDENCE_JSONL_SAVED');
+  }else if(cmd==='restore-evidence-jsonl'&&args.length===3){
+    await write(args[2],await restoreEvidenceJsonl(await readFile(args[1],'utf8'),await v1(args[0])));console.log('EVIDENCE_JSONL_VERIFIED');
+  }else if(cmd==='continuation'&&(args.length===2||args.length===3)){
+    await write(args[1],await buildContinuation(await v1(args[0]),null,args[2]?await readJson(args[2]):{}));console.log('CONTINUATION_SAVED');
   }else if(cmd==='stats'&&args.length===1)console.log(JSON.stringify(handoffStats(await v1(args[0]))));
-  else{console.error('Usage: handoff-v11.mjs pack <v1.json> <new-dir> [local-attachments-map.json] | unpack <dir> <out.json> | verify-package <dir> | delta <base.json> <target.json> <out.json> | apply <base.json> <delta.json> <out.json> | jsonl <v1.json> <out.jsonl> | restore-jsonl <in.jsonl> <out.json> | evidence <v1.json> <out.json> | continuation <v1.json> <out.json> | stats <v1.json>');process.exitCode=2;}
+  else{console.error('Usage: handoff-v11.mjs pack <v1.json> <new-dir> [local-attachments-map.json] | unpack <dir> <out.json> | verify-package <dir> | delta <base.json> <target.json> <out.json> | apply <base.json> <delta.json> <out.json> | jsonl <v1.json> <out.jsonl> | restore-jsonl <in.jsonl> <out.json> | evidence <v1.json> <out.json> | evidence-jsonl <v1.json> <out.jsonl> | restore-evidence-jsonl <v1.json> <in.jsonl> <out.json> | continuation <v1.json> <out.json> [options.json] | stats <v1.json>');process.exitCode=2;}
 }catch(e){
   // Only known internal error codes, not file paths or private content.
   console.error(/^[A-Z][A-Z_]+$/.test(e?.message||'')?e.message:'LOCAL_HANDOFF_OPERATION_FAILED');

@@ -6,7 +6,7 @@ import {pipeline} from 'node:stream/promises';
 import {Transform} from 'node:stream';
 import {join} from 'node:path';
 import {verifyHandoff} from '../extension/handoff.js';
-import {buildEvidenceIndex,buildContinuation,handoffStats,verifyDigest} from '../extension/handoff-v11.js';
+import {buildEvidenceIndex,buildContinuation,handoffStats,verifyDigest,verifySidecars} from '../extension/handoff-v11.js';
 const sections={index:'message_index.json',references:'references.json',attachments:'attachments.json',tool_records:'tool_records.jsonl',supplements:'supplements.json',record_audit:'audit.json'};
 const json=x=>JSON.stringify(x)+'\n';
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -115,7 +115,7 @@ export async function unpackHandoff(dir){
   const v=Object.fromEntries(Object.entries(meta).map(([k,x])=>[k,Object.hasOwn(replacements,k)?replacements[k]:x]));
   if(!await verifyHandoff(v)||v.integrity_digest.sha256!==manifest.source_digest)throw Error('PACKAGE_SOURCE_MISMATCH');
   const e=parse(await load('evidence_index.json')),c=parse(await load('continuation.json'));
-  for(const s of [e,c])if(!await verifyDigest(s)||s.source_digest!==manifest.source_digest)throw Error('PACKAGE_SIDECAR_MISMATCH');
+  if(!await verifySidecars(v,e,c))throw Error('PACKAGE_SIDECAR_MISMATCH');
   const inventory=parse(await load('attachment_inventory.json'));
   if(!Array.isArray(inventory)||inventory.length!==v.attachments.length)throw Error('PACKAGE_ATTACHMENT_INVENTORY_MISMATCH');
   for(let i=0;i<inventory.length;i++){

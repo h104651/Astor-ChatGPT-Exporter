@@ -1,4 +1,4 @@
-# Astor ChatGPT Exporter v0.2.8 — additive AI Handoff v1.1
+# Astor ChatGPT Exporter v0.2.9 — AI Handoff v1.1 targeted fixes
 
 Independent private-use Edge/Chromium extension. Not affiliated with OpenAI. Current branch is experimental, not a production release.
 
@@ -56,3 +56,6 @@ Private repository h104651/Astor-ChatGPT-Exporter. PR #2 DOM fallback; PR #4 sta
 
 ### 離線分段交接（Node.js 22）
 `node scripts/handoff-v11.mjs pack <完整v1.json> <新資料夾>` 建立分段 JSONL、獨立 evidence_index.json、continuation.json、audit.json、附件清單與檔案 SHA-256。`verify-package <資料夾>` 驗證；`unpack <資料夾> <新v1.json>` 無損重建；`apply <基準v1.json> <delta.json> <新v1.json>` 驗證及重建增量。`restore-jsonl <handoff.jsonl> <新v1.json>` 將插件 JSONL 還原。可選第三個 pack 參數為本機附件對照 JSON，陣列每項含 attachment_index、path、confirmed_shareable:true（可選 expected_sha256），明確由使用者選取已下載且允許分享的附件；保存實際 bytes、SHA-256、原描述 MIME，標記非平台身分驗證。未取得附件明確記錄，二進位任意秘密未掃描，請勿加入機密檔。輸出目錄或檔案必須不存在，失敗不標記完成。仍不是全程串流擷取。
+
+## v0.2.9 限定修正
+網址使用括號感知的字元掃描；每項衍生證據明確保存原始範圍 source_text 與衍生／正規化值。保留 occurrence entries，groups 提供正規化去重索引；未明確關聯的 PR/CI/分支不得跨訊息推定 Repository。另提供 Evidence Index JSONL，原有 Handoff JSONL 仍可還原。Continuation 可選填工作主題及匯入外部語意分析，必須附 v1 source_digest、各 Workstream ID、每項 claim 的訊息 ID、正文 SHA-256、UTF-16 位置；不自動判定歷史分析正確性或即時驗證。見 docs/AI-HANDOFF-V11-FIX.md。原始 v1 正文、分頁、增量、工具／附件 Coverage 不變。

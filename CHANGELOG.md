@@ -65,3 +65,7 @@ Add safe record inventory and unsupported candidate ledger, original-body handof
 Preserve v1 and adaptive transport; add visible branch anchor coverage, evidence/continuation sidecars, verified snapshot delta and lossless JSONL framing, actual download bytes and heuristic body token estimate. No external verification or semantic inference; no hidden tool or attachment download adapter without verified public provenance.
 
 - Offline verifiable chunk package and lossless reconstruction, optional user-selected local attachments with exact file checksums, explicit missing inventory, expanded branch/interruption and actual synthetic popup output tests. Real v1 inventory classified reasoning recap as internal candidate; never export its payload.
+
+## 0.2.9 — limited v1.1 corrections
+
+Balanced URL scanning and exact source spans, normalized occurrence groups, optional standalone evidence JSONL, user-selected topic and externally supplied citation-bound semantic workstreams, sidecar pointer verification. Preserve original v1 and transport. No automatic semantic analysis, source verification, or private tool/attachment retrieval.
